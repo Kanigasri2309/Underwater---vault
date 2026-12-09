@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#0d4f7a"/>
+      <stop offset="65%" stop-color="#06223f"/>
+      <stop offset="100%" stop-color="#020e1f"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff1a8"/>
+      <stop offset="45%" stop-color="#ffd166"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7ef9ff"/>
+      <stop offset="100%" stop-color="#00b4d8"/>
+    </linearGradient>
+  </defs>
+  <circle cx="64" cy="64" r="60" fill="url(#bg)" stroke="url(#gold)" stroke-width="4"/>
+  <circle cx="64" cy="64" r="52" fill="none" stroke="#38f2ff" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <!-- Vault Lock Ring -->
+  <circle cx="64" cy="66" r="30" fill="none" stroke="url(#gold)" stroke-width="5"/>
+  <circle cx="64" cy="66" r="18" fill="#04192e" stroke="url(#cyan)" stroke-width="2.5"/>
+  <!-- Trident / Keyhole Crest -->
+  <path d="M64 30 L64 84 M52 40 L52 54 Q52 60 64 60 Q76 60 76 54 L76 40" fill="none" stroke="url(#gold)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="64,22 59,32 69,32" fill="#fff1a8"/>
+  <circle cx="64" cy="68" r="5" fill="url(#cyan)"/>
+  <path d="M61 71 L67 71 L69 82 L59 82 Z" fill="url(#cyan)"/>
+  <!-- Bubbles -->
+  <circle cx="34" cy="40" r="3.5" fill="#7ef9ff" fill-opacity="0.6"/>
+  <circle cx="94" cy="38" r="2.5" fill="#7ef9ff" fill-opacity="0.5"/>
+  <circle cx="88" cy="90" r="3" fill="#ffd166" fill-opacity="0.5"/>
+</svg>

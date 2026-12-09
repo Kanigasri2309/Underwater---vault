@@ -1,0 +1,222 @@
+/* In-Game Screen & HUD */
+#screen-game {
+    padding: 0;
+}
+
+.game-stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+#game-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+}
+
+.hud-top {
+    position: absolute;
+    top: 12px;
+    left: 14px;
+    right: 14px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    pointer-events: none;
+    z-index: 8;
+}
+
+.hud-card {
+    pointer-events: auto;
+    background: rgba(3, 18, 36, 0.82);
+    border: 1px solid rgba(56, 242, 255, 0.28);
+    border-radius: 13px;
+    padding: 9px 14px;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.hud-left {
+    min-width: 220px;
+    max-width: 310px;
+}
+
+.hud-level-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--gold);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 5px;
+}
+
+.hud-diff {
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(56, 242, 255, 0.16);
+    color: var(--cyan);
+}
+
+.hud-objectives {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 12px;
+    color: #d8eeff;
+}
+
+.obj-item.done {
+    color: var(--emerald);
+    font-weight: 600;
+}
+
+.hud-center {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.meter-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 135px;
+}
+
+.meter-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #e2f3ff;
+}
+
+.meter-track {
+    height: 10px;
+    background: rgba(255, 255, 255, 0.12);
+    border-radius: 999px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.meter-fill {
+    height: 100%;
+    width: 100%;
+    border-radius: 999px;
+    transition: width 0.14s linear;
+}
+
+.meter-health {
+    background: linear-gradient(90deg, #ef4444, #34d399);
+}
+
+.meter-oxygen {
+    background: linear-gradient(90deg, #0284c7, #38f2ff);
+}
+
+.meter-oxygen.low {
+    background: linear-gradient(90deg, #ef4444, #fb923c);
+    animation: pulseWarn 0.65s ease-in-out infinite alternate;
+}
+
+@keyframes pulseWarn {
+    from { opacity: 0.7; }
+    to { opacity: 1; }
+}
+
+.hud-timer {
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--gold);
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: rgba(255, 209, 102, 0.1);
+    border: 1px solid rgba(255, 209, 102, 0.3);
+}
+
+.hud-timer.urgent {
+    color: #ff6b8b;
+    border-color: #ff6b8b;
+    animation: pulseWarn 0.55s ease-in-out infinite alternate;
+}
+
+.hud-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.hud-score-box {
+    text-align: right;
+    padding-right: 8px;
+    border-right: 1px solid rgba(56, 242, 255, 0.22);
+}
+
+.hud-score-box span {
+    display: block;
+    font-size: 10.5px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+}
+
+.hud-score-box strong {
+    font-size: 16px;
+    color: var(--gold);
+}
+
+.hud-toast {
+    position: absolute;
+    top: 88px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-10px);
+    background: rgba(4, 24, 48, 0.92);
+    border: 1px solid var(--gold);
+    color: var(--gold);
+    padding: 9px 20px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 700;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.25s ease, transform 0.25s ease;
+    z-index: 12;
+}
+
+.hud-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+.hud-hint-bar {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(3, 18, 36, 0.76);
+    border: 1px solid rgba(56, 242, 255, 0.22);
+    border-radius: 999px;
+    padding: 6px 16px;
+    font-size: 12px;
+    color: #cbe5fc;
+    pointer-events: none;
+    z-index: 8;
+    white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+    .hud-top {
+        flex-wrap: wrap;
+    }
+    .hud-hint-bar {
+        display: none;
+    }
+}

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UNDERWATER VAULT — 2D Adventure Puzzle Game</title>
+    <link rel="icon" type="image/svg+xml" href="assets/images/logo-emblem.svg">
+    <link rel="stylesheet" href="css/main.css">
+    <link rel="stylesheet" href="css/menus.css">
+    <link rel="stylesheet" href="css/hud.css">
+</head>
+<body>
+    <div id="app">
+        <!-- Animated Deep-Ocean Menu Background -->
+        <canvas id="menu-bg-canvas"></canvas>
+
+        <!-- Global Quick Mute Button on Menu Screens -->
+        <div id="menu-audio-corner" class="corner-audio-bar">
+            <button id="btn-quick-mute" class="btn btn-sm" title="Mute / Unmute All Audio">🔊 Audio On</button>
+        </div>
+
+        <!-- SCREEN 1: MAIN MENU -->
+        <section id="screen-menu" class="screen active">
+            <div class="glass-panel menu-container">
+                <img src="assets/images/logo-emblem.svg" alt="Underwater Vault Emblem" class="menu-emblem">
+                <h1 class="game-title">UNDERWATER VAULT</h1>
+                <p class="game-subtitle">Deep-Ocean Adventure &amp; Ancient Puzzle Expedition</p>
+                <div id="menu-progress-pill" class="progress-pill">
+                    <span>Unlocked: Level 1 / 5</span>
+                    <span>•</span>
+                    <span>Treasures: 0</span>
+                </div>
+                <div class="menu-buttons">
+                    <button id="btn-start-game" class="btn btn-primary">▶ Start Game</button>
+                    <button id="btn-level-select" class="btn">🗺 Level Selection</button>
+                    <button id="btn-settings" class="btn">⚙ Settings</button>
+                    <button id="btn-how-to-play" class="btn">❔ How to Play</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- SCREEN 2: LEVEL SELECTION -->
+        <section id="screen-levels" class="screen">
+            <div class="glass-panel panel-wide">
+                <div class="panel-header">
+                    <h2>🗺 Select Expedition Level</h2>
+                    <button id="btn-levels-back" class="btn btn-sm">← Main Menu</button>
+                </div>
+                <div id="levels-grid" class="levels-grid"></div>
+            </div>
+        </section>
+
+        <!-- SCREEN 3: HOW TO PLAY -->
+        <section id="screen-howto" class="screen">
+            <div class="glass-panel panel-wide">
+                <div class="panel-header">
+                    <h2>🤿 Explorer's Guide — How to Play</h2>
+                    <button id="btn-howto-back" class="btn btn-sm">← Main Menu</button>
+                </div>
+                <div class="howto-grid">
+                    <div class="howto-card">
+                        <div class="howto-icon-row">
+                            <img src="assets/images/diver-badge.svg" alt="Diver">
+                            <h4>Swimming Controls</h4>
+                        </div>
+                        <ul>
+                            <li><strong>WASD</strong> or <strong>Arrow Keys</strong> to swim smoothly in any direction.</li>
+                            <li><strong>Mouse / Touch:</strong> Click &amp; drag anywhere in the water to swim toward your cursor.</li>
+                            <li><strong>P / Esc:</strong> Pause game &nbsp;|&nbsp; <strong>R:</strong> Restart level.</li>
+                        </ul>
+                    </div>
+                    <div class="howto-card">
+                        <div class="howto-icon-row">
+                            <img src="assets/images/oxygen-tank.svg" alt="Oxygen">
+                            <h4>Oxygen &amp; Health</h4>
+                        </div>
+                        <ul>
+                            <li>Your <strong>O2 Meter</strong> depletes gradually underwater.</li>
+                            <li>Swim into glowing cyan <strong>O2 Stations</strong> to refill oxygen rapidly.</li>
+                            <li>Avoid sea urchins, jellyfish, eels, and erupting thermal geysers.</li>
+                        </ul>
+                    </div>
+                    <div class="howto-card">
+                        <div class="howto-icon-row">
+                            <img src="assets/images/key-gold.svg" alt="Keys">
+                            <h4>Treasures &amp; Vaults</h4>
+                        </div>
+                        <ul>
+                            <li>Collect <strong>Golden Keys</strong>, <strong>Treasure Coins</strong>, <strong>Ancient Symbols</strong>, <strong>Energy Crystals</strong>, and <strong>Artifacts</strong>.</li>
+                            <li>Each level has specific objectives to unseal its Vault Door.</li>
+                        </ul>
+                    </div>
+                    <div class="howto-card">
+                        <div class="howto-icon-row">
+                            <img src="assets/images/symbol-ancient.svg" alt="Puzzles">
+                            <h4>Ancient Puzzles</h4>
+                        </div>
+                        <ul>
+                            <li>Push <strong>Rune Blocks</strong> onto glowing <strong>Pressure Plates</strong> to unseal secret chambers.</li>
+                            <li>Touch <strong>Rune Switches</strong> &amp; <strong>Valves</strong> to drop laser barriers and tame strong water currents.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- SCREEN 4: GAMEPLAY -->
+        <section id="screen-game" class="screen">
+            <div class="game-stage">
+                <canvas id="game-canvas"></canvas>
+
+                <div class="hud-top">
+                    <div class="hud-card hud-left">
+                        <div class="hud-level-title">
+                            <span id="hud-level-name">Level 1: Sunken Entrance</span>
+                            <span id="hud-level-diff" class="hud-diff">Beginner</span>
+                        </div>
+                        <div id="hud-objectives" class="hud-objectives"></div>
+                    </div>
+
+                    <div class="hud-card hud-center">
+                        <div class="meter-wrap">
+                            <div class="meter-label">
+                                <span>❤ Health</span>
+                                <span id="hud-hp-text">100%</span>
+                            </div>
+                            <div class="meter-track">
+                                <div id="hud-hp-bar" class="meter-fill meter-health"></div>
+                            </div>
+                        </div>
+                        <div class="meter-wrap">
+                            <div class="meter-label">
+                                <span>🫧 Oxygen</span>
+                                <span id="hud-o2-text">100%</span>
+                            </div>
+                            <div class="meter-track">
+                                <div id="hud-o2-bar" class="meter-fill meter-oxygen"></div>
+                            </div>
+                        </div>
+                        <div id="hud-timer" class="hud-timer">00:00</div>
+                    </div>
+
+                    <div class="hud-card hud-right">
+                        <div class="hud-score-box">
+                            <span>Score</span>
+                            <strong id="hud-score">0</strong>
+                        </div>
+                        <button id="btn-hud-audio" class="btn btn-sm" title="Audio Settings">🔊</button>
+                        <button id="btn-hud-restart" class="btn btn-sm" title="Restart Level (R)">↻</button>
+                        <button id="btn-hud-pause" class="btn btn-sm" title="Pause (Esc / P)">⏸</button>
+                    </div>
+                </div>
+
+                <div id="hud-toast" class="hud-toast"></div>
+                <div id="hud-hint-bar" class="hud-hint-bar">WASD / Arrows or Click-Drag to swim • Refill at O2 Stations • Esc to Pause</div>
+            </div>
+        </section>
+
+        <!-- MODAL: SETTINGS -->
+        <div id="modal-settings" class="modal-overlay">
+            <div class="glass-panel modal-box">
+                <h2>⚙ Audio &amp; Game Settings</h2>
+                <div class="setting-row">
+                    <div class="setting-row-top">
+                        <span>🎵 Background Music Volume</span>
+                        <button id="btn-toggle-music" class="btn btn-sm">Mute</button>
+                    </div>
+                    <input id="slider-music" type="range" min="0" max="100" value="65">
+                </div>
+                <div class="setting-row">
+                    <div class="setting-row-top">
+                        <span>🔊 Sound Effects Volume</span>
+                        <button id="btn-toggle-sfx" class="btn btn-sm">Mute</button>
+                    </div>
+                    <input id="slider-sfx" type="range" min="0" max="100" value="80">
+                </div>
+                <div class="modal-actions">
+                    <button id="btn-reset-progress" class="btn btn-danger btn-sm">Reset Saved Progress</button>
+                    <button id="btn-close-settings" class="btn btn-primary">Done</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL: PAUSE -->
+        <div id="modal-pause" class="modal-overlay">
+            <div class="glass-panel modal-box">
+                <h2>⏸ Expedition Paused</h2>
+                <p id="pause-level-label" style="color: var(--cyan); font-size: 14px;"></p>
+                <div class="modal-actions" style="flex-direction: column;">
+                    <button id="btn-resume" class="btn btn-primary">▶ Resume Game</button>
+                    <button id="btn-pause-restart" class="btn">↻ Restart Level</button>
+                    <button id="btn-pause-settings" class="btn">⚙ Audio Settings</button>
+                    <button id="btn-pause-menu" class="btn btn-danger">🏠 Main Menu</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL: VICTORY / LEVEL COMPLETE -->
+        <div id="modal-victory" class="modal-overlay">
+            <div class="glass-panel modal-box">
+                <h2 id="victory-title">🏆 Level Complete!</h2>
+                <p id="victory-subtitle" style="color: var(--cyan); font-size: 14px;"></p>
+                <div id="victory-stars" class="stars-display">★★★</div>
+                <div class="summary-stats">
+                    <div class="stat-chip">
+                        <span>Total Score</span>
+                        <strong id="victory-score">0</strong>
+                    </div>
+                    <div class="stat-chip">
+                        <span>Treasures Found</span>
+                        <strong id="victory-treasures">0</strong>
+                    </div>
+                    <div class="stat-chip">
+                        <span>Time</span>
+                        <strong id="victory-time">0s</strong>
+                    </div>
+                    <div class="stat-chip">
+                        <span>Progress</span>
+                        <strong id="victory-unlock">Saved</strong>
+                    </div>
+                </div>
+                <div class="modal-actions">
+                    <button id="btn-next-level" class="btn btn-primary">Next Level ▶</button>
+                    <button id="btn-victory-replay" class="btn">↻ Replay</button>
+                    <button id="btn-victory-menu" class="btn">🏠 Main Menu</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL: GAME OVER -->
+        <div id="modal-gameover" class="modal-overlay">
+            <div class="glass-panel modal-box">
+                <h2 style="color: var(--coral);">💀 Expedition Failed</h2>
+                <p id="gameover-reason" style="color: #fecdd3; font-size: 14.5px;"></p>
+                <div class="summary-stats">
+                    <div class="stat-chip">
+                        <span>Score</span>
+                        <strong id="gameover-score">0</strong>
+                    </div>
+                    <div class="stat-chip">
+                        <span>Treasures</span>
+                        <strong id="gameover-treasures">0</strong>
+                    </div>
+                </div>
+                <div class="modal-actions">
+                    <button id="btn-retry-level" class="btn btn-primary">↻ Try Again</button>
+                    <button id="btn-gameover-menu" class="btn">🏠 Main Menu</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="transition-curtain"></div>
+    </div>
+
+    <script src="js/namespace.js"></script>
+    <script src="js/storage.js"></script>
+    <script src="js/audio.js"></script>
+    <script src="js/entities.js"></script>
+    <script src="js/levels.js"></script>
+    <script src="js/renderer.js"></script>
+    <script src="js/engine.js"></script>
+    <script src="js/ui.js"></script>
+</body>
+</html>

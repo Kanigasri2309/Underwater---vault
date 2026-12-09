@@ -1,0 +1,182 @@
+:root {
+    --abyss: #020c1b;
+    --deep-blue: #061a33;
+    --ocean-mid: #0a2e52;
+    --turquoise: #00d4c8;
+    --cyan: #38f2ff;
+    --gold: #ffd166;
+    --amber: #f59e0b;
+    --coral: #ff6b8b;
+    --emerald: #34d399;
+    --text-main: #e6f6ff;
+    --text-muted: #93c5fd;
+    --glass-bg: rgba(4, 22, 44, 0.78);
+    --glass-border: rgba(56, 242, 255, 0.28);
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+}
+
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--abyss);
+    color: var(--text-main);
+    font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+#app {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 20%, #0b3b64 0%, #04172e 55%, #020a17 100%);
+}
+
+#menu-bg-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.screen {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 2;
+    opacity: 0;
+    visibility: hidden;
+    transform: scale(0.985);
+    transition: opacity 0.35s ease, transform 0.35s ease, visibility 0.35s ease;
+}
+
+.screen.active {
+    opacity: 1;
+    visibility: visible;
+    transform: scale(1);
+}
+
+.modal-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(2, 10, 23, 0.78);
+    backdrop-filter: blur(8px);
+    z-index: 20;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.28s ease, visibility 0.28s ease;
+    padding: 16px;
+}
+
+.modal-overlay.active {
+    opacity: 1;
+    visibility: visible;
+}
+
+.glass-panel {
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 18px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(126, 249, 255, 0.18);
+    backdrop-filter: blur(12px);
+}
+
+/* Shared Buttons */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 12px 24px;
+    border-radius: 12px;
+    border: 1px solid rgba(56, 242, 255, 0.35);
+    background: linear-gradient(135deg, rgba(11, 56, 94, 0.9), rgba(5, 31, 58, 0.95));
+    color: var(--text-main);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    cursor: pointer;
+    transition: transform 0.16s ease, box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.btn:hover:not(:disabled) {
+    transform: translateY(-2px);
+    border-color: var(--cyan);
+    box-shadow: 0 6px 22px rgba(0, 212, 200, 0.3);
+}
+
+.btn:active:not(:disabled) {
+    transform: translateY(0);
+}
+
+.btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.btn-primary {
+    background: linear-gradient(135deg, #ffd166, #f59e0b);
+    color: #041628;
+    border-color: #fef08a;
+    font-weight: 700;
+    box-shadow: 0 6px 24px rgba(245, 158, 11, 0.36);
+}
+
+.btn-primary:hover:not(:disabled) {
+    background: linear-gradient(135deg, #ffe08a, #fbbf24);
+    border-color: #ffffff;
+    box-shadow: 0 8px 30px rgba(255, 209, 102, 0.55);
+}
+
+.btn-cyan {
+    background: linear-gradient(135deg, #00d4c8, #0284c7);
+    color: #021324;
+    border-color: #7ef9ff;
+    font-weight: 700;
+}
+
+.btn-danger {
+    background: linear-gradient(135deg, rgba(190, 18, 60, 0.85), rgba(136, 19, 55, 0.92));
+    border-color: rgba(255, 107, 139, 0.5);
+}
+
+.btn-sm {
+    padding: 8px 14px;
+    font-size: 13px;
+    border-radius: 9px;
+}
+
+.hidden {
+    display: none !important;
+}
+
+/* Smooth fade-ripple transition curtain */
+#transition-curtain {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at center, #083b66 0%, #020c1b 100%);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 50;
+    transition: opacity 0.3s ease;
+}
+
+#transition-curtain.active {
+    opacity: 1;
+    pointer-events: all;
+}

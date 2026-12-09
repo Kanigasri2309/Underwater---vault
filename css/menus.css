@@ -1,0 +1,309 @@
+/* Main Menu & Sub-Screens */
+.menu-container {
+    width: 100%;
+    max-width: 520px;
+    padding: 32px 34px;
+    text-align: center;
+    position: relative;
+}
+
+.menu-emblem {
+    width: 92px;
+    height: 92px;
+    margin: 0 auto 12px;
+    filter: drop-shadow(0 0 18px rgba(56, 242, 255, 0.45));
+    animation: floatSlow 4s ease-in-out infinite;
+}
+
+@keyframes floatSlow {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-7px); }
+}
+
+.game-title {
+    font-size: clamp(28px, 4vw, 40px);
+    font-weight: 800;
+    letter-spacing: 3px;
+    background: linear-gradient(180deg, #fff6c9 0%, #ffd166 55%, #38f2ff 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    text-shadow: 0 4px 20px rgba(0, 212, 200, 0.25);
+    margin-bottom: 6px;
+}
+
+.game-subtitle {
+    font-size: 13.5px;
+    color: var(--cyan);
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    margin-bottom: 18px;
+    opacity: 0.9;
+}
+
+.progress-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    padding: 7px 16px;
+    border-radius: 999px;
+    background: rgba(6, 30, 56, 0.85);
+    border: 1px solid rgba(255, 209, 102, 0.35);
+    font-size: 13px;
+    color: var(--gold);
+    margin-bottom: 22px;
+}
+
+.menu-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.menu-buttons .btn {
+    width: 100%;
+    padding: 13px 20px;
+    font-size: 16px;
+}
+
+.corner-audio-bar {
+    position: absolute;
+    top: 18px;
+    right: 20px;
+    display: flex;
+    gap: 10px;
+    z-index: 10;
+}
+
+/* Level Select Screen */
+.panel-wide {
+    width: 100%;
+    max-width: 980px;
+    max-height: 90vh;
+    padding: 26px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    border-bottom: 1px solid rgba(56, 242, 255, 0.2);
+    padding-bottom: 12px;
+}
+
+.panel-header h2 {
+    font-size: 24px;
+    letter-spacing: 1px;
+    color: var(--gold);
+}
+
+.levels-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 14px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.level-card {
+    background: rgba(6, 28, 52, 0.86);
+    border: 1px solid rgba(56, 242, 255, 0.25);
+    border-radius: 14px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    transition: transform 0.18s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.level-card.unlocked:hover {
+    transform: translateY(-3px);
+    border-color: var(--gold);
+    box-shadow: 0 8px 24px rgba(0, 212, 200, 0.2);
+}
+
+.level-card.locked {
+    opacity: 0.6;
+    border-color: rgba(148, 163, 184, 0.22);
+}
+
+.level-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.level-num {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--cyan);
+}
+
+.diff-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(56, 242, 255, 0.14);
+    color: var(--cyan);
+    border: 1px solid rgba(56, 242, 255, 0.35);
+}
+
+.level-card h3 {
+    font-size: 18px;
+    color: #ffffff;
+}
+
+.level-card p {
+    font-size: 12.5px;
+    color: #bfdcf5;
+    line-height: 1.45;
+}
+
+.level-stats {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    color: var(--gold);
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* How to Play Grid */
+.howto-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+    overflow-y: auto;
+}
+
+.howto-card {
+    background: rgba(6, 28, 52, 0.85);
+    border: 1px solid rgba(56, 242, 255, 0.24);
+    border-radius: 14px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.howto-icon-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.howto-icon-row img {
+    width: 34px;
+    height: 34px;
+}
+
+.howto-card h4 {
+    color: var(--gold);
+    font-size: 15.5px;
+}
+
+.howto-card p, .howto-card li {
+    font-size: 13px;
+    color: #cbe5fc;
+    line-height: 1.45;
+}
+
+.howto-card ul {
+    padding-left: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+/* Modals (Settings, Pause, Victory, Game Over) */
+.modal-box {
+    width: 100%;
+    max-width: 480px;
+    padding: 26px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    text-align: center;
+}
+
+.modal-box h2 {
+    font-size: 26px;
+    color: var(--gold);
+}
+
+.setting-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    text-align: left;
+    background: rgba(5, 24, 46, 0.78);
+    border: 1px solid rgba(56, 242, 255, 0.2);
+    padding: 12px 14px;
+    border-radius: 12px;
+}
+
+.setting-row-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+input[type="range"] {
+    width: 100%;
+    accent-color: var(--turquoise);
+    cursor: pointer;
+}
+
+.stars-display {
+    font-size: 34px;
+    letter-spacing: 6px;
+    color: var(--gold);
+    text-shadow: 0 0 18px rgba(255, 209, 102, 0.65);
+}
+
+.summary-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.stat-chip {
+    background: rgba(6, 28, 52, 0.85);
+    border: 1px solid rgba(56, 242, 255, 0.22);
+    border-radius: 10px;
+    padding: 10px;
+}
+
+.stat-chip span {
+    display: block;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+}
+
+.stat-chip strong {
+    font-size: 18px;
+    color: var(--gold);
+}
+
+.modal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: center;
+    margin-top: 4px;
+}
+
+.modal-actions .btn {
+    flex: 1 1 140px;
+}

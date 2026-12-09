@@ -1,0 +1,815 @@
+/**
+ * Core gameplay engine: loop, physics, collision, puzzles, currents, oxygen/health,
+ * controls (WASD, Arrows, Mouse/Touch), and level completion / failure handling.
+ */
+(function (UV) {
+    'use strict';
+
+    const T = UV.TILE_SIZE;
+
+    const Engine = {
+        canvas: null,
+        ctx: null,
+        state: null,
+        running: false,
+        paused: false,
+        rafId: null,
+        lastTs: 0,
+        keys: {},
+        callbacks: {},
+
+        init(canvas, callbacks) {
+            this.canvas = canvas;
+            this.ctx = canvas.getContext('2d');
+            this.callbacks = callbacks || {};
+            this._bindInputs();
+            this.resize();
+            window.addEventListener('resize', () => this.resize());
+        },
+
+        resize() {
+            if (!this.canvas) return;
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const rect = this.canvas.parentElement.getBoundingClientRect();
+            const w = Math.max(640, Math.floor(rect.width));
+            const h = Math.max(400, Math.floor(rect.height));
+            this.canvas.width = w * dpr;
+            this.canvas.height = h * dpr;
+            this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            this.viewW = w;
+            this.viewH = h;
+        },
+
+        _bindInputs() {
+            window.addEventListener('keydown', (e) => {
+                const code = e.code;
+                this.keys[code] = true;
+                if (this.running) {
+                    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+                        e.preventDefault();
+                    }
+                    if (code === 'Escape' || code === 'KeyP') {
+                        if (this.callbacks.onTogglePause) this.callbacks.onTogglePause();
+                    } else if (code === 'KeyR' && !this.paused) {
+                        if (this.callbacks.onQuickRestart) this.callbacks.onQuickRestart();
+                    }
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                this.keys[e.code] = false;
+            });
+
+            window.addEventListener('blur', () => {
+                this.keys = {};
+            });
+
+            // Mouse / Touch swim toward pointer
+            const setPointer = (clientX, clientY) => {
+                if (!this.state || !this.running || this.paused) return;
+                const rect = this.canvas.getBoundingClientRect();
+                const sx = clientX - rect.left;
+                const sy = clientY - rect.top;
+                this.state.pointerTarget = {
+                    active: true,
+                    x: sx + this.state.camera.x,
+                    y: sy + this.state.camera.y
+                };
+            };
+
+            let pointerDown = false;
+            this.canvas.addEventListener('pointerdown', (e) => {
+                UV.Audio.unlock();
+                pointerDown = true;
+                setPointer(e.clientX, e.clientY);
+            });
+            this.canvas.addEventListener('pointermove', (e) => {
+                if (pointerDown) setPointer(e.clientX, e.clientY);
+            });
+            window.addEventListener('pointerup', () => {
+                pointerDown = false;
+                if (this.state) this.state.pointerTarget.active = false;
+            });
+        },
+
+        startLevel(levelId) {
+            const level = UV.Levels.build(levelId);
+            const diver = UV.Entities.createDiver(level.spawn.x, level.spawn.y);
+            const ambient = UV.Entities.createAmbientScene(level.worldW, level.worldH, level.theme);
+
+            this.state = {
+                level,
+                diver,
+                ambient,
+                camera: { x: 0, y: 0 },
+                time: 0,
+                elapsed: 0,
+                timeRemaining: level.timeLimit || null,
+                score: 0,
+                treasuresCollected: 0,
+                counts: { keys: 0, coins: 0, symbols: 0, crystals: 0, artifacts: 0 },
+                doors: level.doors.map(d => Object.assign({}, d, { openProgress: 0, isOpen: false })),
+                collectibles: level.collectibles.map(c => Object.assign({}, c, { collected: false })),
+                hazards: level.hazards.map(h => Object.assign({}, h)),
+                oxygenStations: level.oxygenStations.map(o => Object.assign({}, o)),
+                pushBlocks: level.pushBlocks.map(b => Object.assign({}, b, { startX: b.x, startY: b.y, onPlate: false })),
+                pressurePlates: level.pressurePlates.map(p => Object.assign({}, p, { activated: false })),
+                switches: level.switches.map(s => Object.assign({}, s, { activated: false })),
+                resetPedestals: (level.resetPedestals || []).map(r => Object.assign({}, r)),
+                currents: level.currents.map(c => Object.assign({}, c, { disabled: false })),
+                decorations: level.decorations,
+                exitPortal: level.exitPortal,
+                treasureChest: level.treasureChest || null,
+                exitUnlocked: false,
+                templeActivated: false,
+                particles: [],
+                floatingTexts: [],
+                pointerTarget: { active: false, x: 0, y: 0 },
+                treasureAnim: { active: false, elapsed: 0, finished: false },
+                finished: false,
+                objectiveToastFlags: {}
+            };
+
+            this._centerCamera(true);
+            this.paused = false;
+            this.running = true;
+            this.lastTs = performance.now();
+
+            UV.Audio.playMusic(UV.LEVEL_META[levelId - 1].musicTrack);
+            this._emitHud();
+
+            if (this.rafId) cancelAnimationFrame(this.rafId);
+            const loop = (ts) => {
+                if (!this.running) return;
+                const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000));
+                this.lastTs = ts;
+                if (!this.paused) {
+                    this.update(dt);
+                }
+                this.resizeIfNeeded();
+                UV.Renderer.render(this.ctx, this.state, this.viewW, this.viewH);
+                this.rafId = requestAnimationFrame(loop);
+            };
+            this.rafId = requestAnimationFrame(loop);
+        },
+
+        resizeIfNeeded() {
+            const rect = this.canvas.parentElement.getBoundingClientRect();
+            if (Math.abs(rect.width - this.viewW) > 2 || Math.abs(rect.height - this.viewH) > 2) {
+                this.resize();
+            }
+        },
+
+        stop() {
+            this.running = false;
+            this.paused = false;
+            if (this.rafId) {
+                cancelAnimationFrame(this.rafId);
+                this.rafId = null;
+            }
+        },
+
+        setPaused(val) {
+            this.paused = val;
+            if (!val) this.lastTs = performance.now();
+        },
+
+        update(dt) {
+            const s = this.state;
+            if (!s) return;
+            s.time += dt;
+
+            if (s.treasureAnim.active) {
+                this._updateTreasureCelebration(dt);
+                return;
+            }
+            if (s.finished) return;
+
+            s.elapsed += dt;
+            if (s.timeRemaining !== null) {
+                s.timeRemaining -= dt;
+                if (s.timeRemaining <= 0) {
+                    s.timeRemaining = 0;
+                    this._triggerGameOver('Time Expired! The temple sealed shut.');
+                    return;
+                }
+            }
+
+            this._updateDiver(dt);
+            this._updatePushBlocksAndPlates(dt);
+            this._updateSwitchesAndDoors(dt);
+            this._updateCollectibles();
+            this._updateOxygen(dt);
+            this._updateHazards(dt);
+            this._updateAmbient(dt);
+            this._updateParticles(dt);
+            this._checkExit();
+            this._centerCamera(false);
+            this._emitHud();
+        },
+
+        _updateDiver(dt) {
+            const s = this.state;
+            const d = s.diver;
+            if (d.invulnTimer > 0) d.invulnTimer = Math.max(0, d.invulnTimer - dt);
+
+            let ax = 0;
+            let ay = 0;
+            if (this.keys['KeyA'] || this.keys['ArrowLeft']) ax -= 1;
+            if (this.keys['KeyD'] || this.keys['ArrowRight']) ax += 1;
+            if (this.keys['KeyW'] || this.keys['ArrowUp']) ay -= 1;
+            if (this.keys['KeyS'] || this.keys['ArrowDown']) ay += 1;
+
+            // Pointer swim if keyboard idle
+            if (ax === 0 && ay === 0 && s.pointerTarget.active) {
+                const dx = s.pointerTarget.x - d.x;
+                const dy = s.pointerTarget.y - d.y;
+                const dist = Math.hypot(dx, dy);
+                if (dist > 14) {
+                    ax = dx / dist;
+                    ay = dy / dist;
+                } else {
+                    s.pointerTarget.active = false;
+                }
+            }
+
+            const mag = Math.hypot(ax, ay);
+            if (mag > 1) {
+                ax /= mag;
+                ay /= mag;
+            }
+
+            const accel = s.level.swimAccel || 860;
+            d.vx += ax * accel * dt;
+            d.vy += ay * accel * dt;
+
+            // Water currents force
+            for (let i = 0; i < s.currents.length; i++) {
+                const c = s.currents[i];
+                if (c.disabled) continue;
+                if (d.x >= c.x && d.x <= c.x + c.w && d.y >= c.y && d.y <= c.y + c.h) {
+                    d.vx += c.dx * c.force * dt;
+                    d.vy += c.dy * c.force * dt;
+                }
+            }
+
+            // Smooth water drag
+            const drag = Math.pow(0.032, dt);
+            d.vx *= drag;
+            d.vy *= drag;
+
+            // Clamp max speed
+            const maxSpd = s.level.maxSpeed || 245;
+            const spd = Math.hypot(d.vx, d.vy);
+            if (spd > maxSpd) {
+                d.vx = (d.vx / spd) * maxSpd;
+                d.vy = (d.vy / spd) * maxSpd;
+            }
+
+            if (mag > 0.1) {
+                UV.Audio.playSwim();
+                d.kickPhase += dt * 13;
+                if (Math.abs(ax) > 0.12) d.facing = ax >= 0 ? 1 : -1;
+                d.angle = Math.max(-0.35, Math.min(0.35, d.vy * 0.0018));
+            } else {
+                d.kickPhase += dt * 3;
+                d.angle *= 0.9;
+            }
+
+            // Emit swim bubbles
+            d.swimBubbleTimer -= dt;
+            if (spd > 45 && d.swimBubbleTimer <= 0) {
+                d.swimBubbleTimer = 0.16;
+                s.particles.push(UV.Entities.createParticle(d.x - d.facing * 14, d.y - 4, {
+                    kind: 'bubble',
+                    speed: 18,
+                    angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.5,
+                    size: 2.2 + Math.random() * 2,
+                    life: 0.9,
+                    gravity: -35
+                }));
+            }
+
+            // Move & collide axis by axis
+            const nextX = d.x + d.vx * dt;
+            if (!this._collidesSolid(nextX, d.y, d.radius)) {
+                d.x = nextX;
+            } else {
+                // Attempt pushing block horizontally
+                this._tryPushBlock(nextX, d.y, d.vx * dt, 0);
+                d.vx *= -0.1;
+            }
+
+            const nextY = d.y + d.vy * dt;
+            if (!this._collidesSolid(d.x, nextY, d.radius)) {
+                d.y = nextY;
+            } else {
+                this._tryPushBlock(d.x, nextY, 0, d.vy * dt);
+                d.vy *= -0.1;
+            }
+
+            // Keep inside world bounds
+            d.x = Math.max(T + d.radius, Math.min(s.level.worldW - T - d.radius, d.x));
+            d.y = Math.max(T + d.radius, Math.min(s.level.worldH - T - d.radius, d.y));
+        },
+
+        _collidesSolid(cx, cy, radius, ignoreBlockIdx = -1) {
+            const s = this.state;
+            const grid = s.level.grid;
+            const minC = Math.floor((cx - radius) / T);
+            const maxC = Math.floor((cx + radius) / T);
+            const minR = Math.floor((cy - radius) / T);
+            const maxR = Math.floor((cy + radius) / T);
+
+            for (let r = minR; r <= maxR; r++) {
+                for (let c = minC; c <= maxC; c++) {
+                    if (r < 0 || r >= s.level.rows || c < 0 || c >= s.level.cols) return true;
+                    if (grid[r][c] === '#') {
+                        if (this._circleRect(cx, cy, radius, c * T, r * T, T, T)) return true;
+                    }
+                }
+            }
+
+            // Closed doors
+            for (let i = 0; i < s.doors.length; i++) {
+                const door = s.doors[i];
+                if (door.isOpen && door.openProgress > 0.7) continue;
+                if (this._circleRect(cx, cy, radius, door.x, door.y, door.w, door.h)) return true;
+            }
+
+            // Push blocks
+            for (let i = 0; i < s.pushBlocks.length; i++) {
+                if (i === ignoreBlockIdx) continue;
+                const b = s.pushBlocks[i];
+                const half = b.size / 2;
+                if (this._circleRect(cx, cy, radius, b.x - half, b.y - half, b.size, b.size)) return true;
+            }
+
+            return false;
+        },
+
+        _tryPushBlock(targetX, targetY, dx, dy) {
+            const s = this.state;
+            const d = s.diver;
+            for (let i = 0; i < s.pushBlocks.length; i++) {
+                const b = s.pushBlocks[i];
+                const half = b.size / 2;
+                if (this._circleRect(targetX, targetY, d.radius + 2, b.x - half, b.y - half, b.size, b.size)) {
+                    const pushStepX = dx !== 0 ? Math.sign(dx) * Math.min(Math.abs(dx) * 1.4, 3.2) : 0;
+                    const pushStepY = dy !== 0 ? Math.sign(dy) * Math.min(Math.abs(dy) * 1.4, 3.2) : 0;
+                    const bx = b.x + pushStepX;
+                    const by = b.y + pushStepY;
+                    if (!this._collidesSolid(bx, by, half - 2, i)) {
+                        b.x = bx;
+                        b.y = by;
+                        UV.Audio.playMechanism();
+                    }
+                }
+            }
+        },
+
+        _updatePushBlocksAndPlates() {
+            const s = this.state;
+            for (let i = 0; i < s.pushBlocks.length; i++) {
+                s.pushBlocks[i].onPlate = false;
+            }
+
+            for (let pIdx = 0; pIdx < s.pressurePlates.length; pIdx++) {
+                const plate = s.pressurePlates[pIdx];
+                const prev = plate.activated;
+                let active = false;
+
+                // Check push blocks on plate (with gentle snap assist)
+                for (let bIdx = 0; bIdx < s.pushBlocks.length; bIdx++) {
+                    const b = s.pushBlocks[bIdx];
+                    const dist = Math.hypot(b.x - plate.x, b.y - plate.y);
+                    if (dist < 22) {
+                        active = true;
+                        b.onPlate = true;
+                        b.x += (plate.x - b.x) * 0.14;
+                        b.y += (plate.y - b.y) * 0.14;
+                    }
+                }
+
+                // Or diver standing on non-block plate
+                if (!plate.requiresBlock && Math.hypot(s.diver.x - plate.x, s.diver.y - plate.y) < 24) {
+                    active = true;
+                }
+
+                plate.activated = active;
+                if (active && !prev) {
+                    UV.Audio.playPuzzleSolve();
+                    UV.Entities.spawnPickupParticles(s.particles, plate.x, plate.y, '#34d399', 16);
+                    this._addFloatingText(plate.x, plate.y - 20, 'Plate Activated!', '#34d399');
+                    this._toast('Puzzle Plate Activated! A sealed passage opened.');
+                }
+            }
+
+            // Reset pedestals
+            for (let i = 0; i < s.resetPedestals.length; i++) {
+                const rp = s.resetPedestals[i];
+                if (Math.hypot(s.diver.x - rp.x, s.diver.y - rp.y) < 22) {
+                    if (!rp.cooldown || s.time - rp.cooldown > 1.5) {
+                        rp.cooldown = s.time;
+                        for (let b = 0; b < s.pushBlocks.length; b++) {
+                            if (!rp.blockIds || rp.blockIds.includes(s.pushBlocks[b].id)) {
+                                s.pushBlocks[b].x = s.pushBlocks[b].startX;
+                                s.pushBlocks[b].y = s.pushBlocks[b].startY;
+                            }
+                        }
+                        UV.Audio.playMechanism();
+                        this._addFloatingText(rp.x, rp.y - 18, 'Blocks Reset', '#38f2ff');
+                    }
+                }
+            }
+        },
+
+        _updateSwitchesAndDoors(dt) {
+            const s = this.state;
+
+            // Ancient Rune Switches
+            for (let i = 0; i < s.switches.length; i++) {
+                const sw = s.switches[i];
+                if (!sw.activated && Math.hypot(s.diver.x - sw.x, s.diver.y - sw.y) < 24) {
+                    sw.activated = true;
+                    UV.Audio.playMechanism();
+                    UV.Entities.spawnPickupParticles(s.particles, sw.x, sw.y, '#38f2ff', 14);
+                    this._addFloatingText(sw.x, sw.y - 22, sw.label || 'Mechanism Activated!', '#38f2ff');
+                    if (sw.disablesCurrentId) {
+                        s.currents.forEach(c => {
+                            if (c.id === sw.disablesCurrentId) c.disabled = true;
+                        });
+                        this._toast('Valve Turned! Water current neutralized.');
+                    } else {
+                        this._toast('Ancient Mechanism Activated!');
+                    }
+                }
+            }
+
+            // Evaluate Door unlock rules
+            for (let i = 0; i < s.doors.length; i++) {
+                const door = s.doors[i];
+                if (!door.isOpen) {
+                    let unlocked = true;
+                    const req = door.requires || {};
+
+                    if (req.plateIds) {
+                        unlocked = req.plateIds.every(pid => {
+                            const p = s.pressurePlates.find(pl => pl.id === pid);
+                            return p && p.activated;
+                        });
+                    }
+                    if (unlocked && req.switchIds) {
+                        unlocked = req.switchIds.every(sid => {
+                            const sw = s.switches.find(x => x.id === sid);
+                            return sw && sw.activated;
+                        });
+                    }
+                    if (unlocked && req.keys && s.counts.keys < req.keys) unlocked = false;
+                    if (unlocked && req.coins && s.counts.coins < req.coins) unlocked = false;
+                    if (unlocked && req.symbols && s.counts.symbols < req.symbols) unlocked = false;
+                    if (unlocked && req.crystals && s.counts.crystals < req.crystals) unlocked = false;
+                    if (unlocked && req.artifacts && s.counts.artifacts < req.artifacts) unlocked = false;
+
+                    if (unlocked) {
+                        door.isOpen = true;
+                        UV.Audio.playDoorOpen();
+                        UV.Entities.spawnPickupParticles(s.particles, door.x + door.w / 2, door.y + door.h / 2, door.color || '#ffd166', 18);
+                        this._addFloatingText(door.x + door.w / 2, door.y - 12, door.openText || 'Door Unsealed!', '#ffd166');
+                        if (door.isExitDoor) {
+                            s.exitUnlocked = true;
+                            UV.Audio.playObjective();
+                            this._toast('Vault Door Unsealed! Swim to the glowing exit!');
+                        }
+                    }
+                }
+
+                if (door.isOpen && door.openProgress < 1) {
+                    door.openProgress = Math.min(1, door.openProgress + dt * 1.9);
+                }
+            }
+        },
+
+        _updateCollectibles() {
+            const s = this.state;
+            const d = s.diver;
+            for (let i = 0; i < s.collectibles.length; i++) {
+                const item = s.collectibles[i];
+                if (item.collected) continue;
+                if (Math.hypot(d.x - item.x, d.y - item.y) < d.radius + 16) {
+                    item.collected = true;
+                    s.treasuresCollected++;
+                    if (item.type === 'coin') {
+                        s.counts.coins++;
+                        s.score += 100;
+                        UV.Audio.playCoin();
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 12);
+                        this._addFloatingText(item.x, item.y - 14, '+100 Coin', '#ffd166');
+                    } else if (item.type === 'key') {
+                        s.counts.keys++;
+                        s.score += 250;
+                        UV.Audio.playKey();
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 16);
+                        this._addFloatingText(item.x, item.y - 14, 'Golden Key!', '#ffd166');
+                    } else if (item.type === 'symbol') {
+                        s.counts.symbols++;
+                        s.score += 300;
+                        UV.Audio.playSymbol();
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 18);
+                        this._addFloatingText(item.x, item.y - 14, 'Ancient Symbol!', '#38f2ff');
+                    } else if (item.type === 'crystal') {
+                        s.counts.crystals++;
+                        s.score += 350;
+                        UV.Audio.playCrystal();
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#38f2ff', 20);
+                        this._addFloatingText(item.x, item.y - 14, 'Energy Crystal!', '#38f2ff');
+                    } else if (item.type === 'artifact') {
+                        s.counts.artifacts++;
+                        s.score += 500;
+                        UV.Audio.playArtifact();
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#fbbf24', 24);
+                        this._addFloatingText(item.x, item.y - 14, item.label || 'Ancient Artifact!', '#fde047');
+                    }
+
+                    // Check objective completion chime
+                    const req = s.level.objectives;
+                    if (req.key && s.counts.keys === req.key && !s.objectiveToastFlags.keys) {
+                        s.objectiveToastFlags.keys = true;
+                        UV.Audio.playObjective();
+                    }
+                    if (req.coin && s.counts.coins === req.coin && !s.objectiveToastFlags.coins) {
+                        s.objectiveToastFlags.coins = true;
+                        UV.Audio.playObjective();
+                    }
+                    if (req.symbol && s.counts.symbols === req.symbol && !s.objectiveToastFlags.symbols) {
+                        s.objectiveToastFlags.symbols = true;
+                        UV.Audio.playObjective();
+                    }
+                    if (req.crystal && s.counts.crystals === req.crystal && !s.objectiveToastFlags.crystals) {
+                        s.objectiveToastFlags.crystals = true;
+                        UV.Audio.playObjective();
+                    }
+                    if (req.artifact && s.counts.artifacts === req.artifact && !s.objectiveToastFlags.artifacts) {
+                        s.objectiveToastFlags.artifacts = true;
+                        UV.Audio.playObjective();
+                    }
+                }
+            }
+        },
+
+        _updateOxygen(dt) {
+            const s = this.state;
+            const d = s.diver;
+            let refilling = false;
+            for (let i = 0; i < s.oxygenStations.length; i++) {
+                const st = s.oxygenStations[i];
+                if (Math.hypot(d.x - st.x, d.y - st.y) < 34) {
+                    refilling = true;
+                    if (d.oxygen < d.maxOxygen - 1) {
+                        if (!st.lastChime || s.time - st.lastChime > 0.7) {
+                            st.lastChime = s.time;
+                            UV.Audio.playOxygenRefill();
+                        }
+                    }
+                    d.oxygen = Math.min(d.maxOxygen, d.oxygen + 55 * dt);
+                }
+            }
+
+            if (!refilling) {
+                const drain = s.level.oxygenDrain || 2.2;
+                d.oxygen = Math.max(0, d.oxygen - drain * dt);
+            }
+
+            if (d.oxygen <= 0) {
+                d.health -= 14 * dt;
+                if (d.health <= 0) {
+                    d.health = 0;
+                    this._triggerGameOver('Out of Oxygen in the deep abyss!');
+                }
+            }
+        },
+
+        _updateHazards(dt) {
+            const s = this.state;
+            const d = s.diver;
+            for (let i = 0; i < s.hazards.length; i++) {
+                const h = s.hazards[i];
+                if (h.type === 'jellyfish' || h.type === 'eel') {
+                    h.phase = (h.phase || 0) + dt * (h.speed || 1.4);
+                    if (h.axis === 'x') {
+                        const prevX = h.x;
+                        h.x = h.originX + Math.sin(h.phase) * h.range;
+                        h.vx = h.x - prevX;
+                    } else {
+                        h.y = h.originY + Math.sin(h.phase) * h.range;
+                    }
+                } else if (h.type === 'geyser') {
+                    const cycle = (s.time + (h.offset || 0)) % 4.0;
+                    h.warning = cycle >= 1.5 && cycle < 2.2;
+                    h.active = cycle >= 2.2 && cycle < 3.6;
+                }
+
+                // Collision with diver
+                if (d.invulnTimer > 0) continue;
+                let hit = false;
+                if (h.type === 'geyser') {
+                    if (h.active && this._circleRect(d.x, d.y, d.radius, h.x - 10, h.y - h.jetHeight, 20, h.jetHeight)) {
+                        hit = true;
+                    }
+                } else {
+                    const hr = h.radius || 15;
+                    if (Math.hypot(d.x - h.x, d.y - h.y) < d.radius + hr - 3) {
+                        hit = true;
+                    }
+                }
+
+                if (hit) {
+                    const dmg = h.damage || 20;
+                    d.health = Math.max(0, d.health - dmg);
+                    d.invulnTimer = 1.15;
+                    UV.Audio.playHurt();
+                    UV.Entities.spawnPickupParticles(s.particles, d.x, d.y, '#ff6b8b', 12);
+                    this._addFloatingText(d.x, d.y - 20, `-${dmg} HP`, '#ff6b8b');
+
+                    // Knockback away from hazard
+                    const ang = Math.atan2(d.y - h.y, d.x - h.x);
+                    d.vx = Math.cos(ang) * 240;
+                    d.vy = Math.sin(ang) * 240;
+
+                    if (d.health <= 0) {
+                        this._triggerGameOver('Defeated by underwater hazards!');
+                        return;
+                    }
+                }
+            }
+        },
+
+        _updateAmbient(dt) {
+            const s = this.state;
+            const { bubbles, fish } = s.ambient;
+            for (let i = 0; i < bubbles.length; i++) {
+                const b = bubbles[i];
+                b.y -= b.vy * dt;
+                if (b.y < -10) {
+                    b.y = s.level.worldH + 10;
+                    b.x = Math.random() * s.level.worldW;
+                }
+            }
+            for (let i = 0; i < fish.length; i++) {
+                const f = fish[i];
+                // Gently dart away if diver comes close
+                const dist = Math.hypot(f.x - s.diver.x, f.y - s.diver.y);
+                const mult = dist < 90 ? 2.1 : 1;
+                f.x += f.vx * mult * dt;
+                if (f.x < 30) f.vx = Math.abs(f.vx);
+                if (f.x > s.level.worldW - 30) f.vx = -Math.abs(f.vx);
+            }
+        },
+
+        _updateParticles(dt) {
+            const s = this.state;
+            for (let i = s.particles.length - 1; i >= 0; i--) {
+                const p = s.particles[i];
+                p.life -= dt;
+                if (p.life <= 0) {
+                    s.particles.splice(i, 1);
+                    continue;
+                }
+                p.vy += p.gravity * dt;
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+            }
+            for (let i = s.floatingTexts.length - 1; i >= 0; i--) {
+                const ft = s.floatingTexts[i];
+                ft.life -= dt;
+                ft.y -= 24 * dt;
+                if (ft.life <= 0) s.floatingTexts.splice(i, 1);
+            }
+        },
+
+        _checkExit() {
+            const s = this.state;
+            const d = s.diver;
+            if (s.exitPortal && s.exitUnlocked) {
+                if (Math.hypot(d.x - s.exitPortal.x, d.y - s.exitPortal.y) < 28) {
+                    this._completeLevel();
+                }
+            } else if (s.treasureChest && s.exitUnlocked) {
+                if (Math.hypot(d.x - s.treasureChest.x, d.y - s.treasureChest.y) < 36) {
+                    s.treasureAnim.active = true;
+                    s.treasureAnim.elapsed = 0;
+                    UV.Audio.playFinalTreasure();
+                    this._toast('LEGENDARY TREASURE DISCOVERED!');
+                }
+            }
+        },
+
+        _updateTreasureCelebration(dt) {
+            const s = this.state;
+            s.treasureAnim.elapsed += dt;
+            if (Math.random() < 0.75) {
+                const cx = s.treasureChest.x;
+                const cy = s.treasureChest.y - 8;
+                s.particles.push(UV.Entities.createParticle(cx, cy, {
+                    angle: -Math.PI / 2 + (Math.random() - 0.5) * 1.4,
+                    speed: 90 + Math.random() * 140,
+                    color: Math.random() < 0.7 ? '#ffd166' : '#38f2ff',
+                    size: 3 + Math.random() * 3.5,
+                    life: 1.2,
+                    gravity: 95
+                }));
+            }
+            this._updateParticles(dt);
+            if (s.treasureAnim.elapsed >= 3.0 && !s.treasureAnim.finished) {
+                s.treasureAnim.finished = true;
+                this._completeLevel();
+            }
+        },
+
+        _completeLevel() {
+            const s = this.state;
+            s.finished = true;
+            this.running = false;
+
+            const timeBonus = s.timeRemaining !== null ? Math.round(s.timeRemaining * 8) : Math.max(0, Math.round((240 - s.elapsed) * 3));
+            const healthBonus = Math.round(s.diver.health * 5);
+            const totalScore = s.score + timeBonus + healthBonus + 500;
+            const stars = totalScore >= 2400 ? 3 : (totalScore >= 1400 ? 2 : 1);
+
+            const newlyUnlocked = UV.Storage.saveLevelResult(s.level.id, totalScore, stars, s.treasuresCollected);
+
+            UV.Audio.playLevelWin();
+            if (newlyUnlocked) {
+                window.setTimeout(() => UV.Audio.playLevelUnlock(), 450);
+            }
+            UV.Audio.playMusic('victory');
+
+            if (this.callbacks.onVictory) {
+                this.callbacks.onVictory({
+                    levelId: s.level.id,
+                    levelName: s.level.name,
+                    score: totalScore,
+                    stars,
+                    treasures: s.treasuresCollected,
+                    elapsed: Math.round(s.elapsed),
+                    newlyUnlocked,
+                    isFinal: s.level.id === 5
+                });
+            }
+        },
+
+        _triggerGameOver(reason) {
+            const s = this.state;
+            s.finished = true;
+            this.running = false;
+            UV.Audio.playFail();
+            window.setTimeout(() => UV.Audio.playGameOver(), 350);
+            UV.Audio.playMusic('gameover');
+
+            if (this.callbacks.onGameOver) {
+                this.callbacks.onGameOver({
+                    levelId: s.level.id,
+                    levelName: s.level.name,
+                    reason,
+                    score: s.score,
+                    treasures: s.treasuresCollected
+                });
+            }
+        },
+
+        _centerCamera(instant) {
+            const s = this.state;
+            const targetX = Math.max(0, Math.min(s.level.worldW - this.viewW, s.diver.x - this.viewW / 2));
+            const targetY = Math.max(0, Math.min(s.level.worldH - this.viewH, s.diver.y - this.viewH / 2));
+            if (instant) {
+                s.camera.x = targetX;
+                s.camera.y = targetY;
+            } else {
+                s.camera.x += (targetX - s.camera.x) * 0.12;
+                s.camera.y += (targetY - s.camera.y) * 0.12;
+            }
+        },
+
+        _circleRect(cx, cy, r, rx, ry, rw, rh) {
+            const closestX = Math.max(rx, Math.min(cx, rx + rw));
+            const closestY = Math.max(ry, Math.min(cy, ry + rh));
+            const dx = cx - closestX;
+            const dy = cy - closestY;
+            return dx * dx + dy * dy < r * r;
+        },
+
+        _addFloatingText(x, y, text, color) {
+            this.state.floatingTexts.push({ x, y, text, color, life: 1.1, maxLife: 1.1 });
+        },
+
+        _toast(msg) {
+            if (this.callbacks.onToast) this.callbacks.onToast(msg);
+        },
+
+        _emitHud() {
+            if (this.callbacks.onHudUpdate) this.callbacks.onHudUpdate(this.state);
+        }
+    };
+
+    UV.Engine = Engine;
+})(window.UnderwaterVault);
