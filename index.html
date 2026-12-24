@@ -22,8 +22,17 @@
         <!-- SCREEN 1: MAIN MENU -->
         <section id="screen-menu" class="screen active">
             <div class="glass-panel menu-container">
-                <img src="assets/images/logo-emblem.svg" alt="Underwater Vault Emblem" class="menu-emblem">
+                <div class="menu-emblem-wrap">
+                    <div class="emblem-halo" aria-hidden="true"></div>
+                    <img src="assets/images/logo-emblem.svg" alt="Underwater Vault Emblem" class="menu-emblem">
+                </div>
+                <div class="title-badge">Abyssal Expedition • 5 Vault Chapters</div>
                 <h1 class="game-title">UNDERWATER VAULT</h1>
+                <div class="title-divider" aria-hidden="true">
+                    <span class="divider-line"></span>
+                    <span class="divider-gem"></span>
+                    <span class="divider-line"></span>
+                </div>
                 <p class="game-subtitle">Deep-Ocean Adventure &amp; Ancient Puzzle Expedition</p>
                 <div id="menu-progress-pill" class="progress-pill">
                     <span>Unlocked: Level 1 / 5</span>
@@ -31,10 +40,38 @@
                     <span>Treasures: 0</span>
                 </div>
                 <div class="menu-buttons">
-                    <button id="btn-start-game" class="btn btn-primary">▶ Start Game</button>
-                    <button id="btn-level-select" class="btn">🗺 Level Selection</button>
-                    <button id="btn-settings" class="btn">⚙ Settings</button>
-                    <button id="btn-how-to-play" class="btn">❔ How to Play</button>
+                    <button id="btn-start-game" class="btn btn-primary menu-btn menu-btn-start">
+                        <span class="menu-btn-icon" aria-hidden="true">▶</span>
+                        <span class="menu-btn-text">
+                            <span class="menu-btn-title">Start Game</span>
+                            <span class="menu-btn-desc">Dive into your current expedition</span>
+                        </span>
+                        <span class="menu-btn-arrow" aria-hidden="true">›</span>
+                    </button>
+                    <button id="btn-level-select" class="btn menu-btn menu-btn-secondary">
+                        <span class="menu-btn-icon" aria-hidden="true">🗺</span>
+                        <span class="menu-btn-text">
+                            <span class="menu-btn-title">Level Selection</span>
+                            <span class="menu-btn-desc">Explore all 5 underwater chambers</span>
+                        </span>
+                        <span class="menu-btn-arrow" aria-hidden="true">›</span>
+                    </button>
+                    <button id="btn-settings" class="btn menu-btn menu-btn-secondary">
+                        <span class="menu-btn-icon" aria-hidden="true">⚙</span>
+                        <span class="menu-btn-text">
+                            <span class="menu-btn-title">Settings</span>
+                            <span class="menu-btn-desc">Adjust music, SFX &amp; save data</span>
+                        </span>
+                        <span class="menu-btn-arrow" aria-hidden="true">›</span>
+                    </button>
+                    <button id="btn-how-to-play" class="btn menu-btn menu-btn-secondary">
+                        <span class="menu-btn-icon" aria-hidden="true">❔</span>
+                        <span class="menu-btn-text">
+                            <span class="menu-btn-title">How to Play</span>
+                            <span class="menu-btn-desc">Controls, oxygen, puzzles &amp; hazards</span>
+                        </span>
+                        <span class="menu-btn-arrow" aria-hidden="true">›</span>
+                    </button>
                 </div>
             </div>
         </section>
