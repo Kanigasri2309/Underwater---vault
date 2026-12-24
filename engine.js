@@ -16,6 +16,8 @@
         rafId: null,
         lastTs: 0,
         keys: {},
+        pointerDown: false,
+        inputsBound: false,
         callbacks: {},
 
         init(canvas, callbacks) {
@@ -31,8 +33,8 @@
             if (!this.canvas) return;
             const dpr = Math.min(window.devicePixelRatio || 1, 2);
             const rect = this.canvas.parentElement.getBoundingClientRect();
-            const w = Math.max(640, Math.floor(rect.width));
-            const h = Math.max(400, Math.floor(rect.height));
+            const w = Math.max(320, Math.floor(rect.width));
+            const h = Math.max(240, Math.floor(rect.height));
             this.canvas.width = w * dpr;
             this.canvas.height = h * dpr;
             this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -41,13 +43,18 @@
         },
 
         _bindInputs() {
+            if (this.inputsBound) return;
+            this.inputsBound = true;
+
             window.addEventListener('keydown', (e) => {
                 const code = e.code;
+                if (this.running && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+                    e.preventDefault();
+                }
+                if (e.repeat) return;
+
                 this.keys[code] = true;
                 if (this.running) {
-                    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
-                        e.preventDefault();
-                    }
                     if (code === 'Escape' || code === 'KeyP') {
                         if (this.callbacks.onTogglePause) this.callbacks.onTogglePause();
                     } else if (code === 'KeyR' && !this.paused) {
@@ -62,6 +69,8 @@
 
             window.addEventListener('blur', () => {
                 this.keys = {};
+                this.pointerDown = false;
+                if (this.state) this.state.pointerTarget.active = false;
             });
 
             // Mouse / Touch swim toward pointer
@@ -77,17 +86,20 @@
                 };
             };
 
-            let pointerDown = false;
             this.canvas.addEventListener('pointerdown', (e) => {
                 UV.Audio.unlock();
-                pointerDown = true;
+                this.pointerDown = true;
                 setPointer(e.clientX, e.clientY);
             });
             this.canvas.addEventListener('pointermove', (e) => {
-                if (pointerDown) setPointer(e.clientX, e.clientY);
+                if (this.pointerDown) setPointer(e.clientX, e.clientY);
             });
             window.addEventListener('pointerup', () => {
-                pointerDown = false;
+                this.pointerDown = false;
+                if (this.state) this.state.pointerTarget.active = false;
+            });
+            window.addEventListener('pointercancel', () => {
+                this.pointerDown = false;
                 if (this.state) this.state.pointerTarget.active = false;
             });
         },
@@ -131,6 +143,8 @@
             };
 
             this._centerCamera(true);
+            this.keys = {};
+            this.pointerDown = false;
             this.paused = false;
             this.running = true;
             this.lastTs = performance.now();
@@ -141,10 +155,17 @@
             if (this.rafId) cancelAnimationFrame(this.rafId);
             const loop = (ts) => {
                 if (!this.running) return;
-                const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000));
+                const rawDt = Math.max(0.001, (ts - this.lastTs) / 1000);
+                const dt = Math.min(0.04, rawDt);
                 this.lastTs = ts;
                 if (!this.paused) {
-                    this.update(dt);
+                    // Sub-step large frame deltas so movement stays identical across 60Hz/120Hz/144Hz laptops
+                    if (dt > 0.022) {
+                        this.update(dt * 0.5);
+                        if (this.running && !this.paused) this.update(dt * 0.5);
+                    } else {
+                        this.update(dt);
+                    }
                 }
                 this.resizeIfNeeded();
                 UV.Renderer.render(this.ctx, this.state, this.viewW, this.viewH);
@@ -163,6 +184,9 @@
         stop() {
             this.running = false;
             this.paused = false;
+            this.keys = {};
+            this.pointerDown = false;
+            if (this.state) this.state.pointerTarget.active = false;
             if (this.rafId) {
                 cancelAnimationFrame(this.rafId);
                 this.rafId = null;
@@ -171,7 +195,13 @@
 
         setPaused(val) {
             this.paused = val;
-            if (!val) this.lastTs = performance.now();
+            if (val) {
+                this.keys = {};
+                this.pointerDown = false;
+                if (this.state) this.state.pointerTarget.active = false;
+            } else {
+                this.lastTs = performance.now();
+            }
         },
 
         update(dt) {
@@ -204,7 +234,7 @@
             this._updateAmbient(dt);
             this._updateParticles(dt);
             this._checkExit();
-            this._centerCamera(false);
+            this._centerCamera(false, dt);
             this._emitHud();
         },
 
@@ -239,9 +269,20 @@
                 ay /= mag;
             }
 
+            // Smooth directional input ramping for fluid starts, turns, and stops
+            const rampRate = mag > 0.1 ? 18 : 14;
+            const rampAlpha = Math.min(1, dt * rampRate);
+            d.inputX = (d.inputX || 0) + (ax - (d.inputX || 0)) * rampAlpha;
+            d.inputY = (d.inputY || 0) + (ay - (d.inputY || 0)) * rampAlpha;
+            if (Math.abs(d.inputX) < 0.01 && ax === 0) d.inputX = 0;
+            if (Math.abs(d.inputY) < 0.01 && ay === 0) d.inputY = 0;
+
             const accel = s.level.swimAccel || 860;
-            d.vx += ax * accel * dt;
-            d.vy += ay * accel * dt;
+            // Subtle counter-thrust responsiveness when reversing direction against momentum
+            const revX = (d.inputX * d.vx < -15) ? 1.28 : 1;
+            const revY = (d.inputY * d.vy < -15) ? 1.28 : 1;
+            d.vx += d.inputX * accel * revX * dt;
+            d.vy += d.inputY * accel * revY * dt;
 
             // Water currents force
             for (let i = 0; i < s.currents.length; i++) {
@@ -253,10 +294,13 @@
                 }
             }
 
-            // Smooth water drag
-            const drag = Math.pow(0.032, dt);
+            // Smooth water drag (slightly stronger gentle settle when input is idle)
+            const dragBase = mag > 0.1 ? 0.036 : 0.018;
+            const drag = Math.pow(dragBase, dt);
             d.vx *= drag;
             d.vy *= drag;
+            if (mag === 0 && Math.abs(d.vx) < 1.5) d.vx = 0;
+            if (mag === 0 && Math.abs(d.vy) < 1.5) d.vy = 0;
 
             // Clamp max speed
             const maxSpd = s.level.maxSpeed || 245;
@@ -318,13 +362,16 @@
                 }));
             }
 
-            // Move & collide axis by axis
+            // Move & collide axis by axis (with gentle corner-slide assist in narrow corridors)
             const nextX = d.x + d.vx * dt;
             if (!this._collidesSolid(nextX, d.y, d.radius)) {
                 d.x = nextX;
             } else {
                 const pushedX = this._tryPushBlock(nextX, d.y, d.vx * dt, 0);
-                d.vx *= pushedX ? 0.55 : -0.1;
+                if (!pushedX && Math.abs(ax) > 0.25 && Math.abs(ay) < 0.25) {
+                    this._nudgeAroundCorner(nextX, d.y, d.radius, 'y', dt);
+                }
+                d.vx *= pushedX ? 0.55 : 0;
             }
 
             const nextY = d.y + d.vy * dt;
@@ -332,12 +379,38 @@
                 d.y = nextY;
             } else {
                 const pushedY = this._tryPushBlock(d.x, nextY, 0, d.vy * dt);
-                d.vy *= pushedY ? 0.55 : -0.1;
+                if (!pushedY && Math.abs(ay) > 0.25 && Math.abs(ax) < 0.25) {
+                    this._nudgeAroundCorner(d.x, nextY, d.radius, 'x', dt);
+                }
+                d.vy *= pushedY ? 0.55 : 0;
             }
 
             // Keep inside world bounds
             d.x = Math.max(T + d.radius, Math.min(s.level.worldW - T - d.radius, d.x));
             d.y = Math.max(T + d.radius, Math.min(s.level.worldH - T - d.radius, d.y));
+        },
+
+        _nudgeAroundCorner(testX, testY, radius, slideAxis, dt) {
+            const d = this.state.diver;
+            const probe = 10;
+            const step = Math.min(3.5, 130 * dt);
+            if (slideAxis === 'y') {
+                const upFree = !this._collidesSolid(testX, d.y - probe, radius);
+                const downFree = !this._collidesSolid(testX, d.y + probe, radius);
+                if (upFree && !downFree && !this._collidesSolid(d.x, d.y - step, radius)) {
+                    d.y -= step;
+                } else if (downFree && !upFree && !this._collidesSolid(d.x, d.y + step, radius)) {
+                    d.y += step;
+                }
+            } else {
+                const leftFree = !this._collidesSolid(d.x - probe, testY, radius);
+                const rightFree = !this._collidesSolid(d.x + probe, testY, radius);
+                if (leftFree && !rightFree && !this._collidesSolid(d.x - step, d.y, radius)) {
+                    d.x -= step;
+                } else if (rightFree && !leftFree && !this._collidesSolid(d.x + step, d.y, radius)) {
+                    d.x += step;
+                }
+            }
         },
 
         _collidesSolid(cx, cy, radius, ignoreBlockIdx = -1) {
@@ -816,16 +889,23 @@
             }
         },
 
-        _centerCamera(instant) {
+        _centerCamera(instant, dt = 0.016) {
             const s = this.state;
-            const targetX = Math.max(0, Math.min(s.level.worldW - this.viewW, s.diver.x - this.viewW / 2));
-            const targetY = Math.max(0, Math.min(s.level.worldH - this.viewH, s.diver.y - this.viewH / 2));
+            const maxCamX = s.level.worldW - this.viewW;
+            const maxCamY = s.level.worldH - this.viewH;
+            const targetX = maxCamX <= 0
+                ? maxCamX / 2
+                : Math.max(0, Math.min(maxCamX, s.diver.x - this.viewW / 2));
+            const targetY = maxCamY <= 0
+                ? maxCamY / 2
+                : Math.max(0, Math.min(maxCamY, s.diver.y - this.viewH / 2));
             if (instant) {
                 s.camera.x = targetX;
                 s.camera.y = targetY;
             } else {
-                s.camera.x += (targetX - s.camera.x) * 0.12;
-                s.camera.y += (targetY - s.camera.y) * 0.12;
+                const camLerp = 1 - Math.pow(0.0008, Math.min(0.04, dt));
+                s.camera.x += (targetX - s.camera.x) * camLerp;
+                s.camera.y += (targetY - s.camera.y) * camLerp;
             }
         },
 
