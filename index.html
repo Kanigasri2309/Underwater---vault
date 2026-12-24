@@ -78,10 +78,16 @@
 
         <!-- SCREEN 2: LEVEL SELECTION -->
         <section id="screen-levels" class="screen">
-            <div class="glass-panel panel-wide">
-                <div class="panel-header">
-                    <h2>🗺 Select Expedition Level</h2>
-                    <button id="btn-levels-back" class="btn btn-sm">← Main Menu</button>
+            <div class="glass-panel panel-wide levels-panel">
+                <div class="panel-header levels-header">
+                    <div class="levels-title-group">
+                        <h2>🗺 Select Expedition Level</h2>
+                        <p id="levels-summary-subtitle" class="levels-subtitle">Choose an unlocked chamber to begin your dive</p>
+                    </div>
+                    <div class="levels-header-actions">
+                        <button id="btn-play-selected" class="btn btn-primary btn-sm">▶ Dive Selected</button>
+                        <button id="btn-levels-back" class="btn btn-sm btn-back-menu">← Back to Main Menu</button>
+                    </div>
                 </div>
                 <div id="levels-grid" class="levels-grid"></div>
             </div>
