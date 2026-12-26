@@ -16,6 +16,8 @@
         rafId: null,
         lastTs: 0,
         keys: {},
+        pointerDown: false,
+        inputsBound: false,
         callbacks: {},
 
         init(canvas, callbacks) {
@@ -31,8 +33,8 @@
             if (!this.canvas) return;
             const dpr = Math.min(window.devicePixelRatio || 1, 2);
             const rect = this.canvas.parentElement.getBoundingClientRect();
-            const w = Math.max(640, Math.floor(rect.width));
-            const h = Math.max(400, Math.floor(rect.height));
+            const w = Math.max(320, Math.floor(rect.width));
+            const h = Math.max(240, Math.floor(rect.height));
             this.canvas.width = w * dpr;
             this.canvas.height = h * dpr;
             this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -41,13 +43,18 @@
         },
 
         _bindInputs() {
+            if (this.inputsBound) return;
+            this.inputsBound = true;
+
             window.addEventListener('keydown', (e) => {
                 const code = e.code;
+                if (this.running && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+                    e.preventDefault();
+                }
+                if (e.repeat) return;
+
                 this.keys[code] = true;
                 if (this.running) {
-                    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
-                        e.preventDefault();
-                    }
                     if (code === 'Escape' || code === 'KeyP') {
                         if (this.callbacks.onTogglePause) this.callbacks.onTogglePause();
                     } else if (code === 'KeyR' && !this.paused) {
@@ -62,6 +69,8 @@
 
             window.addEventListener('blur', () => {
                 this.keys = {};
+                this.pointerDown = false;
+                if (this.state) this.state.pointerTarget.active = false;
             });
 
             // Mouse / Touch swim toward pointer
@@ -77,17 +86,20 @@
                 };
             };
 
-            let pointerDown = false;
             this.canvas.addEventListener('pointerdown', (e) => {
                 UV.Audio.unlock();
-                pointerDown = true;
+                this.pointerDown = true;
                 setPointer(e.clientX, e.clientY);
             });
             this.canvas.addEventListener('pointermove', (e) => {
-                if (pointerDown) setPointer(e.clientX, e.clientY);
+                if (this.pointerDown) setPointer(e.clientX, e.clientY);
             });
             window.addEventListener('pointerup', () => {
-                pointerDown = false;
+                this.pointerDown = false;
+                if (this.state) this.state.pointerTarget.active = false;
+            });
+            window.addEventListener('pointercancel', () => {
+                this.pointerDown = false;
                 if (this.state) this.state.pointerTarget.active = false;
             });
         },
@@ -95,7 +107,7 @@
         startLevel(levelId) {
             const level = UV.Levels.build(levelId);
             const diver = UV.Entities.createDiver(level.spawn.x, level.spawn.y);
-            const ambient = UV.Entities.createAmbientScene(level.worldW, level.worldH, level.theme);
+            const ambient = UV.Entities.createAmbientScene(level.worldW, level.worldH, level.theme, level.decorations);
 
             this.state = {
                 level,
@@ -131,6 +143,8 @@
             };
 
             this._centerCamera(true);
+            this.keys = {};
+            this.pointerDown = false;
             this.paused = false;
             this.running = true;
             this.lastTs = performance.now();
@@ -141,10 +155,17 @@
             if (this.rafId) cancelAnimationFrame(this.rafId);
             const loop = (ts) => {
                 if (!this.running) return;
-                const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000));
+                const rawDt = Math.max(0.001, (ts - this.lastTs) / 1000);
+                const dt = Math.min(0.04, rawDt);
                 this.lastTs = ts;
                 if (!this.paused) {
-                    this.update(dt);
+                    // Sub-step large frame deltas so movement stays identical across 60Hz/120Hz/144Hz laptops
+                    if (dt > 0.022) {
+                        this.update(dt * 0.5);
+                        if (this.running && !this.paused) this.update(dt * 0.5);
+                    } else {
+                        this.update(dt);
+                    }
                 }
                 this.resizeIfNeeded();
                 UV.Renderer.render(this.ctx, this.state, this.viewW, this.viewH);
@@ -163,6 +184,9 @@
         stop() {
             this.running = false;
             this.paused = false;
+            this.keys = {};
+            this.pointerDown = false;
+            if (this.state) this.state.pointerTarget.active = false;
             if (this.rafId) {
                 cancelAnimationFrame(this.rafId);
                 this.rafId = null;
@@ -171,7 +195,13 @@
 
         setPaused(val) {
             this.paused = val;
-            if (!val) this.lastTs = performance.now();
+            if (val) {
+                this.keys = {};
+                this.pointerDown = false;
+                if (this.state) this.state.pointerTarget.active = false;
+            } else {
+                this.lastTs = performance.now();
+            }
         },
 
         update(dt) {
@@ -204,7 +234,7 @@
             this._updateAmbient(dt);
             this._updateParticles(dt);
             this._checkExit();
-            this._centerCamera(false);
+            this._centerCamera(false, dt);
             this._emitHud();
         },
 
@@ -239,9 +269,20 @@
                 ay /= mag;
             }
 
+            // Smooth directional input ramping for fluid starts, turns, and stops
+            const rampRate = mag > 0.1 ? 18 : 14;
+            const rampAlpha = Math.min(1, dt * rampRate);
+            d.inputX = (d.inputX || 0) + (ax - (d.inputX || 0)) * rampAlpha;
+            d.inputY = (d.inputY || 0) + (ay - (d.inputY || 0)) * rampAlpha;
+            if (Math.abs(d.inputX) < 0.01 && ax === 0) d.inputX = 0;
+            if (Math.abs(d.inputY) < 0.01 && ay === 0) d.inputY = 0;
+
             const accel = s.level.swimAccel || 860;
-            d.vx += ax * accel * dt;
-            d.vy += ay * accel * dt;
+            // Subtle counter-thrust responsiveness when reversing direction against momentum
+            const revX = (d.inputX * d.vx < -15) ? 1.28 : 1;
+            const revY = (d.inputY * d.vy < -15) ? 1.28 : 1;
+            d.vx += d.inputX * accel * revX * dt;
+            d.vy += d.inputY * accel * revY * dt;
 
             // Water currents force
             for (let i = 0; i < s.currents.length; i++) {
@@ -253,10 +294,13 @@
                 }
             }
 
-            // Smooth water drag
-            const drag = Math.pow(0.032, dt);
+            // Smooth water drag (slightly stronger gentle settle when input is idle)
+            const dragBase = mag > 0.1 ? 0.036 : 0.018;
+            const drag = Math.pow(dragBase, dt);
             d.vx *= drag;
             d.vy *= drag;
+            if (mag === 0 && Math.abs(d.vx) < 1.5) d.vx = 0;
+            if (mag === 0 && Math.abs(d.vy) < 1.5) d.vy = 0;
 
             // Clamp max speed
             const maxSpd = s.level.maxSpeed || 245;
@@ -266,51 +310,142 @@
                 d.vy = (d.vy / spd) * maxSpd;
             }
 
+            // Smooth animation state transitions (visual only; physics/collision untouched)
+            const targetIntensity = Math.min(1, spd / (maxSpd * 0.72));
+            d.swimIntensity += (targetIntensity - d.swimIntensity) * Math.min(1, dt * 9);
+            d.idleBobPhase += dt * 2.2;
+            d.suitBreath += dt * (2.6 + d.swimIntensity * 3.4);
+
             if (mag > 0.1) {
                 UV.Audio.playSwim();
-                d.kickPhase += dt * 13;
                 if (Math.abs(ax) > 0.12) d.facing = ax >= 0 ? 1 : -1;
-                d.angle = Math.max(-0.35, Math.min(0.35, d.vy * 0.0018));
-            } else {
-                d.kickPhase += dt * 3;
-                d.angle *= 0.9;
             }
+            d.kickPhase += dt * (3.2 + d.swimIntensity * 11.2);
+            d.facingBlend += (d.facing - d.facingBlend) * Math.min(1, dt * 14);
 
-            // Emit swim bubbles
+            // Smooth pitch for upward, downward, and horizontal swimming
+            const vRatio = Math.max(-1, Math.min(1, d.vy / (maxSpd * 0.7)));
+            d.verticalBias += (vRatio - d.verticalBias) * Math.min(1, dt * 9);
+            const targetAngle = mag > 0.1 || spd > 22
+                ? Math.max(-0.68, Math.min(0.68, d.vy * 0.0028))
+                : 0;
+            d.angle += (targetAngle - d.angle) * Math.min(1, dt * 10);
+
+            // Emit small bubbles around the diver while swimming (and occasional idle breath bubble)
             d.swimBubbleTimer -= dt;
-            if (spd > 45 && d.swimBubbleTimer <= 0) {
-                d.swimBubbleTimer = 0.16;
-                s.particles.push(UV.Entities.createParticle(d.x - d.facing * 14, d.y - 4, {
-                    kind: 'bubble',
-                    speed: 18,
-                    angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.5,
-                    size: 2.2 + Math.random() * 2,
-                    life: 0.9,
-                    gravity: -35
-                }));
+            d.idleBubbleTimer = (d.idleBubbleTimer || 0) - dt;
+            if (spd > 32 && d.swimBubbleTimer <= 0) {
+                d.swimBubbleTimer = Math.max(0.08, 0.19 - d.swimIntensity * 0.09);
+                const dirSign = d.facing >= 0 ? 1 : -1;
+                // Flipper wake bubble
+                UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(
+                    d.x - dirSign * (13 + Math.random() * 6),
+                    d.y + 1 + (Math.random() - 0.5) * 8,
+                    {
+                        kind: 'bubble',
+                        speed: 12 + Math.random() * 14,
+                        angle: -Math.PI / 2 - dirSign * (0.25 + Math.random() * 0.45),
+                        size: 1.3 + Math.random() * 2.1,
+                        life: 0.8 + Math.random() * 0.55,
+                        gravity: -30 - Math.random() * 14,
+                        drag: 0.42,
+                        wobbleSpeed: 3.6 + Math.random() * 2.4,
+                        wobbleAmp: 9 + Math.random() * 10,
+                        tint: Math.random() < 0.55 ? 'cyan' : 'turquoise',
+                        alpha: 0.72
+                    }
+                ));
+                // Occasional tiny regulator bubble near helmet during brisk swimming
+                if (d.swimIntensity > 0.35 && Math.random() < 0.45) {
+                    UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(
+                        d.x + dirSign * 6 + (Math.random() - 0.5) * 4,
+                        d.y - 8 + (Math.random() - 0.5) * 3,
+                        {
+                            kind: 'bubble',
+                            speed: 10 + Math.random() * 10,
+                            angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.45,
+                            size: 1.1 + Math.random() * 1.4,
+                            life: 0.7 + Math.random() * 0.45,
+                            gravity: -28,
+                            drag: 0.5,
+                            wobbleSpeed: 4.0 + Math.random() * 2.0,
+                            wobbleAmp: 7 + Math.random() * 7,
+                            tint: 'aqua',
+                            alpha: 0.65
+                        }
+                    ));
+                }
+            } else if (spd <= 32 && d.idleBubbleTimer <= 0) {
+                d.idleBubbleTimer = 1.15 + Math.random() * 0.85;
+                const dirSign = d.facing >= 0 ? 1 : -1;
+                UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(
+                    d.x + dirSign * 6 + (Math.random() - 0.5) * 3,
+                    d.y - 10,
+                    {
+                        kind: 'bubble',
+                        speed: 9 + Math.random() * 6,
+                        angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.3,
+                        size: 1.3 + Math.random() * 1.5,
+                        life: 0.85 + Math.random() * 0.45,
+                        gravity: -26,
+                        drag: 0.55,
+                        wobbleSpeed: 3.2 + Math.random() * 1.8,
+                        wobbleAmp: 7 + Math.random() * 6,
+                        tint: 'cyan',
+                        alpha: 0.62
+                    }
+                ));
             }
 
-            // Move & collide axis by axis
+            // Move & collide axis by axis (with gentle corner-slide assist in narrow corridors)
             const nextX = d.x + d.vx * dt;
             if (!this._collidesSolid(nextX, d.y, d.radius)) {
                 d.x = nextX;
             } else {
-                // Attempt pushing block horizontally
-                this._tryPushBlock(nextX, d.y, d.vx * dt, 0);
-                d.vx *= -0.1;
+                const pushedX = this._tryPushBlock(nextX, d.y, d.vx * dt, 0);
+                if (!pushedX && Math.abs(ax) > 0.25 && Math.abs(ay) < 0.25) {
+                    this._nudgeAroundCorner(nextX, d.y, d.radius, 'y', dt);
+                }
+                d.vx *= pushedX ? 0.55 : 0;
             }
 
             const nextY = d.y + d.vy * dt;
             if (!this._collidesSolid(d.x, nextY, d.radius)) {
                 d.y = nextY;
             } else {
-                this._tryPushBlock(d.x, nextY, 0, d.vy * dt);
-                d.vy *= -0.1;
+                const pushedY = this._tryPushBlock(d.x, nextY, 0, d.vy * dt);
+                if (!pushedY && Math.abs(ay) > 0.25 && Math.abs(ax) < 0.25) {
+                    this._nudgeAroundCorner(d.x, nextY, d.radius, 'x', dt);
+                }
+                d.vy *= pushedY ? 0.55 : 0;
             }
 
             // Keep inside world bounds
             d.x = Math.max(T + d.radius, Math.min(s.level.worldW - T - d.radius, d.x));
             d.y = Math.max(T + d.radius, Math.min(s.level.worldH - T - d.radius, d.y));
+        },
+
+        _nudgeAroundCorner(testX, testY, radius, slideAxis, dt) {
+            const d = this.state.diver;
+            const probe = 10;
+            const step = Math.min(3.5, 130 * dt);
+            if (slideAxis === 'y') {
+                const upFree = !this._collidesSolid(testX, d.y - probe, radius);
+                const downFree = !this._collidesSolid(testX, d.y + probe, radius);
+                if (upFree && !downFree && !this._collidesSolid(d.x, d.y - step, radius)) {
+                    d.y -= step;
+                } else if (downFree && !upFree && !this._collidesSolid(d.x, d.y + step, radius)) {
+                    d.y += step;
+                }
+            } else {
+                const leftFree = !this._collidesSolid(d.x - probe, testY, radius);
+                const rightFree = !this._collidesSolid(d.x + probe, testY, radius);
+                if (leftFree && !rightFree && !this._collidesSolid(d.x - step, d.y, radius)) {
+                    d.x -= step;
+                } else if (rightFree && !leftFree && !this._collidesSolid(d.x + step, d.y, radius)) {
+                    d.x += step;
+                }
+            }
         },
 
         _collidesSolid(cx, cy, radius, ignoreBlockIdx = -1) {
@@ -355,17 +490,19 @@
                 const b = s.pushBlocks[i];
                 const half = b.size / 2;
                 if (this._circleRect(targetX, targetY, d.radius + 2, b.x - half, b.y - half, b.size, b.size)) {
-                    const pushStepX = dx !== 0 ? Math.sign(dx) * Math.min(Math.abs(dx) * 1.4, 3.2) : 0;
-                    const pushStepY = dy !== 0 ? Math.sign(dy) * Math.min(Math.abs(dy) * 1.4, 3.2) : 0;
+                    const pushStepX = dx !== 0 ? Math.sign(dx) * Math.max(1.8, Math.min(Math.abs(dx) * 1.8, 3.6)) : 0;
+                    const pushStepY = dy !== 0 ? Math.sign(dy) * Math.max(1.8, Math.min(Math.abs(dy) * 1.8, 3.6)) : 0;
                     const bx = b.x + pushStepX;
                     const by = b.y + pushStepY;
                     if (!this._collidesSolid(bx, by, half - 2, i)) {
                         b.x = bx;
                         b.y = by;
                         UV.Audio.playMechanism();
+                        return true;
                     }
                 }
             }
+            return false;
         },
 
         _updatePushBlocksAndPlates() {
@@ -503,31 +640,31 @@
                         s.counts.coins++;
                         s.score += 100;
                         UV.Audio.playCoin();
-                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 12);
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 10, { sparkle: true, bubbles: 3 });
                         this._addFloatingText(item.x, item.y - 14, '+100 Coin', '#ffd166');
                     } else if (item.type === 'key') {
                         s.counts.keys++;
                         s.score += 250;
                         UV.Audio.playKey();
-                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 16);
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 14, { sparkle: true, bubbles: 4 });
                         this._addFloatingText(item.x, item.y - 14, 'Golden Key!', '#ffd166');
                     } else if (item.type === 'symbol') {
                         s.counts.symbols++;
                         s.score += 300;
                         UV.Audio.playSymbol();
-                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 18);
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 16, { sparkle: true, bubbles: 5 });
                         this._addFloatingText(item.x, item.y - 14, 'Ancient Symbol!', '#38f2ff');
                     } else if (item.type === 'crystal') {
                         s.counts.crystals++;
                         s.score += 350;
                         UV.Audio.playCrystal();
-                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#38f2ff', 20);
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#38f2ff', 18, { sparkle: true, bubbles: 5 });
                         this._addFloatingText(item.x, item.y - 14, 'Energy Crystal!', '#38f2ff');
                     } else if (item.type === 'artifact') {
                         s.counts.artifacts++;
                         s.score += 500;
                         UV.Audio.playArtifact();
-                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#fbbf24', 24);
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#fbbf24', 20, { sparkle: true, bubbles: 6 });
                         this._addFloatingText(item.x, item.y - 14, item.label || 'Ancient Artifact!', '#fde047');
                     }
 
@@ -570,6 +707,28 @@
                             st.lastChime = s.time;
                             UV.Audio.playOxygenRefill();
                         }
+                        // Crisp rising O2 refill bubbles while recharging
+                        st.refillBubbleTimer = (st.refillBubbleTimer || 0) - dt;
+                        if (st.refillBubbleTimer <= 0) {
+                            st.refillBubbleTimer = 0.14 + Math.random() * 0.08;
+                            UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(
+                                st.x + (Math.random() - 0.5) * 18,
+                                st.y - 14,
+                                {
+                                    kind: 'bubble',
+                                    angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.5,
+                                    speed: 16 + Math.random() * 14,
+                                    size: 1.6 + Math.random() * 2.1,
+                                    life: 0.75 + Math.random() * 0.45,
+                                    gravity: -32,
+                                    drag: 0.5,
+                                    wobbleSpeed: 4 + Math.random() * 2,
+                                    wobbleAmp: 9 + Math.random() * 6,
+                                    tint: 'cyan',
+                                    alpha: 0.78
+                                }
+                            ));
+                        }
                     }
                     d.oxygen = Math.min(d.maxOxygen, d.oxygen + 55 * dt);
                 }
@@ -607,6 +766,69 @@
                     const cycle = (s.time + (h.offset || 0)) % 4.0;
                     h.warning = cycle >= 1.5 && cycle < 2.2;
                     h.active = cycle >= 2.2 && cycle < 3.6;
+
+                    // Subtle bubbles rising from underwater thermal vents
+                    h.ventBubbleTimer = (h.ventBubbleTimer || 0) - dt;
+                    if (h.ventBubbleTimer <= 0) {
+                        if (h.active) {
+                            h.ventBubbleTimer = 0.09 + Math.random() * 0.06;
+                            UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(
+                                h.x + (Math.random() - 0.5) * 16,
+                                h.y - 6 - Math.random() * (h.jetHeight * 0.45),
+                                {
+                                    kind: 'bubble',
+                                    angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.45,
+                                    speed: 38 + Math.random() * 34,
+                                    size: 1.8 + Math.random() * 2.8,
+                                    life: 0.65 + Math.random() * 0.45,
+                                    gravity: -46,
+                                    drag: 0.5,
+                                    wobbleSpeed: 5 + Math.random() * 2.5,
+                                    wobbleAmp: 12 + Math.random() * 8,
+                                    tint: Math.random() < 0.4 ? 'warm' : 'aqua',
+                                    alpha: 0.68
+                                }
+                            ));
+                        } else if (h.warning) {
+                            h.ventBubbleTimer = 0.14 + Math.random() * 0.1;
+                            UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(
+                                h.x + (Math.random() - 0.5) * 12,
+                                h.y - 6,
+                                {
+                                    kind: 'bubble',
+                                    angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.35,
+                                    speed: 22 + Math.random() * 18,
+                                    size: 1.5 + Math.random() * 2.3,
+                                    life: 0.8 + Math.random() * 0.45,
+                                    gravity: -36,
+                                    drag: 0.55,
+                                    wobbleSpeed: 4 + Math.random() * 2,
+                                    wobbleAmp: 10 + Math.random() * 6,
+                                    tint: Math.random() < 0.35 ? 'warm' : 'cyan',
+                                    alpha: 0.65
+                                }
+                            ));
+                        } else {
+                            h.ventBubbleTimer = 0.65 + Math.random() * 0.7;
+                            UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(
+                                h.x + (Math.random() - 0.5) * 10,
+                                h.y - 5,
+                                {
+                                    kind: 'bubble',
+                                    angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.28,
+                                    speed: 12 + Math.random() * 10,
+                                    size: 1.2 + Math.random() * 1.9,
+                                    life: 1.1 + Math.random() * 0.7,
+                                    gravity: -22,
+                                    drag: 0.65,
+                                    wobbleSpeed: 2.8 + Math.random() * 1.6,
+                                    wobbleAmp: 8 + Math.random() * 6,
+                                    tint: 'turquoise',
+                                    alpha: 0.52
+                                }
+                            ));
+                        }
+                    }
                 }
 
                 // Collision with diver
@@ -646,15 +868,70 @@
 
         _updateAmbient(dt) {
             const s = this.state;
-            const { bubbles, fish } = s.ambient;
+            const { bubbles, clusterBubbles, seabedVents, motes, fish } = s.ambient;
+            const worldW = s.level.worldW;
+            const worldH = s.level.worldH;
+
+            // Background rising bubbles (varied sizes, natural rise from bottom, slight expansion)
             for (let i = 0; i < bubbles.length; i++) {
                 const b = bubbles[i];
                 b.y -= b.vy * dt;
-                if (b.y < -10) {
-                    b.y = s.level.worldH + 10;
-                    b.x = Math.random() * s.level.worldW;
+                const progress = 1 - Math.max(0, Math.min(1, b.y / worldH));
+                b.r = (b.baseR || b.r) * (1 + progress * 0.18);
+                if (b.y < 14) {
+                    UV.Entities.resetAmbientBubble(b, worldW, worldH);
                 }
             }
+
+            // Occasional rising bubble clusters & subtle seabed vent streams
+            if (clusterBubbles) {
+                for (let i = clusterBubbles.length - 1; i >= 0; i--) {
+                    const cb = clusterBubbles[i];
+                    cb.life -= dt;
+                    cb.y -= cb.vy * dt;
+                    cb.x += (cb.vx || 0) * dt;
+                    const progress = 1 - Math.max(0, Math.min(1, cb.y / worldH));
+                    cb.r = (cb.baseR || cb.r) * (1 + progress * 0.16);
+                    if (cb.life <= 0 || cb.y < 14) {
+                        clusterBubbles.splice(i, 1);
+                    }
+                }
+
+                s.ambient.clusterTimer -= dt;
+                if (s.ambient.clusterTimer <= 0) {
+                    s.ambient.clusterTimer = 3.0 + Math.random() * 2.4;
+                    if (seabedVents && seabedVents.length && Math.random() < 0.7) {
+                        const v = seabedVents[Math.floor(Math.random() * seabedVents.length)];
+                        UV.Entities.spawnBubbleCluster(clusterBubbles, v.x, v.y, 4 + Math.floor(Math.random() * 4));
+                    } else {
+                        UV.Entities.spawnBubbleCluster(clusterBubbles, 60 + Math.random() * Math.max(120, worldW - 120), worldH - 24, 4 + Math.floor(Math.random() * 3));
+                    }
+                }
+
+                if (seabedVents) {
+                    for (let i = 0; i < seabedVents.length; i++) {
+                        const v = seabedVents[i];
+                        v.timer -= dt;
+                        if (v.timer <= 0) {
+                            v.timer = 1.15 + Math.random() * 1.4;
+                            UV.Entities.spawnBubbleCluster(clusterBubbles, v.x, v.y, 1 + (Math.random() < 0.45 ? 1 : 0));
+                        }
+                    }
+                }
+            }
+
+            // Subtle glowing floating water particles
+            if (motes) {
+                for (let i = 0; i < motes.length; i++) {
+                    const m = motes[i];
+                    m.x += (m.vx + Math.sin(s.time * 0.75 + m.phase) * 5) * dt;
+                    m.y += m.vy * dt;
+                    if (m.y < -8) m.y = worldH + 8;
+                    if (m.x < -8) m.x = worldW + 8;
+                    if (m.x > worldW + 8) m.x = -8;
+                }
+            }
+
             for (let i = 0; i < fish.length; i++) {
                 const f = fish[i];
                 // Gently dart away if diver comes close
@@ -662,7 +939,7 @@
                 const mult = dist < 90 ? 2.1 : 1;
                 f.x += f.vx * mult * dt;
                 if (f.x < 30) f.vx = Math.abs(f.vx);
-                if (f.x > s.level.worldW - 30) f.vx = -Math.abs(f.vx);
+                if (f.x > worldW - 30) f.vx = -Math.abs(f.vx);
             }
         },
 
@@ -671,12 +948,22 @@
             for (let i = s.particles.length - 1; i >= 0; i--) {
                 const p = s.particles[i];
                 p.life -= dt;
-                if (p.life <= 0) {
+                if (p.life <= 0 || (p.kind === 'bubble' && p.y < 14)) {
                     s.particles.splice(i, 1);
                     continue;
                 }
+                if (p.drag !== undefined && p.drag < 1) {
+                    const dFactor = Math.pow(p.drag, dt);
+                    p.vx *= dFactor;
+                    if (p.kind !== 'bubble') p.vy *= dFactor;
+                }
                 p.vy += p.gravity * dt;
-                p.x += p.vx * dt;
+                if (p.kind === 'bubble' && p.wobbleAmp) {
+                    p.wobble = (p.wobble || 0) + (p.wobbleSpeed || 3.5) * dt;
+                    p.x += (p.vx + Math.sin(p.wobble) * p.wobbleAmp) * dt;
+                } else {
+                    p.x += p.vx * dt;
+                }
                 p.y += p.vy * dt;
             }
             for (let i = s.floatingTexts.length - 1; i >= 0; i--) {
@@ -707,18 +994,39 @@
         _updateTreasureCelebration(dt) {
             const s = this.state;
             s.treasureAnim.elapsed += dt;
-            if (Math.random() < 0.75) {
+            if (Math.random() < 0.68) {
                 const cx = s.treasureChest.x;
                 const cy = s.treasureChest.y - 8;
-                s.particles.push(UV.Entities.createParticle(cx, cy, {
+                UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(cx, cy, {
                     angle: -Math.PI / 2 + (Math.random() - 0.5) * 1.4,
-                    speed: 90 + Math.random() * 140,
+                    speed: 85 + Math.random() * 130,
                     color: Math.random() < 0.7 ? '#ffd166' : '#38f2ff',
-                    size: 3 + Math.random() * 3.5,
-                    life: 1.2,
-                    gravity: 95
+                    size: 2.6 + Math.random() * 3.0,
+                    life: 1.15,
+                    gravity: 95,
+                    shape: Math.random() < 0.35 ? 'glint' : 'circle'
                 }));
             }
+            if (Math.random() < 0.22) {
+                UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(
+                    s.treasureChest.x + (Math.random() - 0.5) * 32,
+                    s.treasureChest.y - 6,
+                    {
+                        kind: 'bubble',
+                        angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.6,
+                        speed: 22 + Math.random() * 20,
+                        size: 2 + Math.random() * 3.2,
+                        life: 1.2 + Math.random() * 0.6,
+                        gravity: -30,
+                        drag: 0.45,
+                        wobbleSpeed: 3.4,
+                        wobbleAmp: 12,
+                        tint: Math.random() < 0.5 ? 'cyan' : 'turquoise',
+                        alpha: 0.85
+                    }
+                ));
+            }
+            this._updateAmbient(dt);
             this._updateParticles(dt);
             if (s.treasureAnim.elapsed >= 3.0 && !s.treasureAnim.finished) {
                 s.treasureAnim.finished = true;
@@ -777,16 +1085,23 @@
             }
         },
 
-        _centerCamera(instant) {
+        _centerCamera(instant, dt = 0.016) {
             const s = this.state;
-            const targetX = Math.max(0, Math.min(s.level.worldW - this.viewW, s.diver.x - this.viewW / 2));
-            const targetY = Math.max(0, Math.min(s.level.worldH - this.viewH, s.diver.y - this.viewH / 2));
+            const maxCamX = s.level.worldW - this.viewW;
+            const maxCamY = s.level.worldH - this.viewH;
+            const targetX = maxCamX <= 0
+                ? maxCamX / 2
+                : Math.max(0, Math.min(maxCamX, s.diver.x - this.viewW / 2));
+            const targetY = maxCamY <= 0
+                ? maxCamY / 2
+                : Math.max(0, Math.min(maxCamY, s.diver.y - this.viewH / 2));
             if (instant) {
                 s.camera.x = targetX;
                 s.camera.y = targetY;
             } else {
-                s.camera.x += (targetX - s.camera.x) * 0.12;
-                s.camera.y += (targetY - s.camera.y) * 0.12;
+                const camLerp = 1 - Math.pow(0.0008, Math.min(0.04, dt));
+                s.camera.x += (targetX - s.camera.x) * camLerp;
+                s.camera.y += (targetY - s.camera.y) * camLerp;
             }
         },
 

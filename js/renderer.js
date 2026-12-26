@@ -11,43 +11,48 @@
     const THEME_PALETTES = {
         shallow: {
             top: '#083b66',
+            mid: '#052748',
             bottom: '#02152b',
             wallFill: '#0b3559',
             wallTop: '#166088',
             wallStroke: '#2dd4bf',
-            floorAccent: 'rgba(56, 242, 255, 0.05)'
+            floorAccent: 'rgba(56, 242, 255, 0.055)'
         },
         coral: {
             top: '#072f56',
+            mid: '#051f3e',
             bottom: '#031126',
             wallFill: '#12294d',
             wallTop: '#1d4b75',
             wallStroke: '#ff6b8b',
-            floorAccent: 'rgba(255, 107, 139, 0.045)'
+            floorAccent: 'rgba(0, 212, 200, 0.048)'
         },
         temple: {
             top: '#072a40',
+            mid: '#041c2d',
             bottom: '#020f1c',
             wallFill: '#17323f',
             wallTop: '#264d59',
             wallStroke: '#ffd166',
-            floorAccent: 'rgba(255, 209, 102, 0.045)'
+            floorAccent: 'rgba(56, 242, 255, 0.045)'
         },
         abyss: {
-            top: '#020917',
+            top: '#020b1a',
+            mid: '#010712',
             bottom: '#01040a',
             wallFill: '#0b162c',
             wallTop: '#17294d',
             wallStroke: '#38f2ff',
-            floorAccent: 'rgba(167, 139, 250, 0.04)'
+            floorAccent: 'rgba(0, 212, 200, 0.038)'
         },
         royal: {
-            top: '#062647',
+            top: '#06284a',
+            mid: '#041830',
             bottom: '#020b18',
             wallFill: '#142b4d',
             wallTop: '#224773',
             wallStroke: '#ffd166',
-            floorAccent: 'rgba(255, 209, 102, 0.055)'
+            floorAccent: 'rgba(56, 242, 255, 0.05)'
         }
     };
 
@@ -59,6 +64,7 @@
             // 1. Deep ocean background gradient
             const bgGrad = ctx.createLinearGradient(0, 0, 0, viewH);
             bgGrad.addColorStop(0, pal.top);
+            bgGrad.addColorStop(0.55, pal.mid || pal.top);
             bgGrad.addColorStop(1, pal.bottom);
             ctx.fillStyle = bgGrad;
             ctx.fillRect(0, 0, viewW, viewH);
@@ -69,8 +75,10 @@
             ctx.save();
             ctx.translate(-Math.round(camera.x), -Math.round(camera.y));
 
-            // 3. Underwater volumetric light rays
+            // 3. Gentle deep-ocean ambient glows & volumetric light rays
+            this._drawDeepGlows(ctx, ambient.deepGlows, time, camera, viewW, viewH);
             this._drawLightRays(ctx, ambient.lightRays, level.worldH, time, camera, viewW);
+            this._drawWaterMotes(ctx, ambient.motes, time, camera, viewW, viewH, level.worldH);
 
             // 4. Water Currents (floor stream zones)
             this._drawCurrents(ctx, state.currents, time);
@@ -88,7 +96,7 @@
             this._drawMechanisms(ctx, state, time);
 
             // 9. Oxygen refill stations
-            this._drawOxygenStations(ctx, state.oxygenStations, time);
+            this._drawOxygenStations(ctx, state.oxygenStations, time, level.worldH);
 
             // 10. Locked Doors & Energy Barriers
             this._drawDoors(ctx, state.doors, time);
@@ -104,7 +112,8 @@
             // 12. Pushable Blocks
             this._drawPushBlocks(ctx, state.pushBlocks, time);
 
-            // 13. Collectibles (keys, coins, symbols, crystals, artifacts)
+            // 13. Collectibles & subtle floating treasure sparkles
+            this._drawTreasureSparkles(ctx, state.collectibles, state.treasureChest, time, camera, viewW, viewH);
             this._drawCollectibles(ctx, state.collectibles, time);
 
             // 14. Hazards (urchins, jellyfish, eels, geysers)
@@ -118,9 +127,9 @@
                 this._drawWaypoint(ctx, state.pointerTarget, time);
             }
 
-            // 17. Ambient bubbles & active particles
-            this._drawBubbles(ctx, ambient.bubbles, time);
-            this._drawParticles(ctx, particles);
+            // 17. Ambient bubbles, bubble clusters & active particles
+            this._drawBubbles(ctx, ambient, time, camera, viewW, viewH, level.worldH, level.theme);
+            this._drawParticles(ctx, particles, level.worldH, level.theme);
 
             // 18. Floating world-space feedback texts
             this._drawFloatingTexts(ctx, state.floatingTexts);
@@ -166,6 +175,54 @@
             ctx.restore();
         },
 
+        _drawDeepGlows(ctx, glows, time, camera, viewW, viewH) {
+            if (!glows || !glows.length) return;
+            ctx.save();
+            for (let i = 0; i < glows.length; i++) {
+                const g = glows[i];
+                if (g.x + g.radius < camera.x || g.x - g.radius > camera.x + viewW ||
+                    g.y + g.radius < camera.y || g.y - g.radius > camera.y + viewH) {
+                    continue;
+                }
+                const pulse = 0.78 + Math.sin(time * 0.9 + g.phase) * 0.22;
+                const grad = ctx.createRadialGradient(g.x, g.y, 10, g.x, g.y, g.radius);
+                grad.addColorStop(0, `rgba(${g.colorRgb}, ${g.alpha * pulse})`);
+                grad.addColorStop(1, `rgba(${g.colorRgb}, 0)`);
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(g.x, g.y, g.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        },
+
+        _drawWaterMotes(ctx, motes, time, camera, viewW, viewH, worldH) {
+            if (!motes || !motes.length) return;
+            ctx.save();
+            for (let i = 0; i < motes.length; i++) {
+                const m = motes[i];
+                if (m.x < camera.x - 16 || m.x > camera.x + viewW + 16 ||
+                    m.y < camera.y - 16 || m.y > camera.y + viewH + 16) {
+                    continue;
+                }
+                const fade = this._getSurfaceFade(m.y, worldH);
+                if (fade <= 0.01) continue;
+                const twinkle = 0.55 + Math.sin(time * (m.twinkleSpeed || 2.2) + m.phase) * 0.45;
+                const a = m.alpha * twinkle * fade;
+                // Soft outer bioluminescent halo (lightweight layered circle, no shadowBlur)
+                ctx.fillStyle = `rgba(${m.colorRgb}, ${(a * 0.28).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(m.x, m.y, m.glowR || m.r * 2.8, 0, Math.PI * 2);
+                ctx.fill();
+                // Crisp glowing core
+                ctx.fillStyle = `rgba(${m.colorRgb}, ${Math.min(0.85, a * 1.1).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        },
+
         _drawLightRays(ctx, rays, worldH, time, camera, viewW) {
             if (!rays || !rays.length) return;
             ctx.save();
@@ -175,9 +232,11 @@
                 const topX = r.x + sway;
                 if (topX + r.width + 300 < camera.x || topX - 100 > camera.x + viewW) continue;
 
+                const shimmer = 0.8 + Math.sin(time * 0.8 + r.phase) * 0.2;
+                const a = r.alpha * shimmer;
                 const grad = ctx.createLinearGradient(topX, 0, topX + r.skew * worldH, worldH * 0.88);
-                grad.addColorStop(0, `rgba(126, 249, 255, ${r.alpha})`);
-                grad.addColorStop(0.55, `rgba(0, 212, 200, ${r.alpha * 0.45})`);
+                grad.addColorStop(0, `rgba(126, 249, 255, ${a})`);
+                grad.addColorStop(0.55, `rgba(0, 212, 200, ${a * 0.45})`);
                 grad.addColorStop(1, 'rgba(0, 212, 200, 0)');
 
                 ctx.fillStyle = grad;
@@ -436,7 +495,7 @@
             }
         },
 
-        _drawOxygenStations(ctx, stations, time) {
+        _drawOxygenStations(ctx, stations, time, worldH) {
             if (!stations) return;
             for (let i = 0; i < stations.length; i++) {
                 const st = stations[i];
@@ -468,13 +527,16 @@
                 ctx.textBaseline = 'middle';
                 ctx.fillText('O2', 0, 1);
 
-                // Rising mini bubbles
-                for (let b = 0; b < 3; b++) {
-                    const bt = (time * 1.3 + b * 0.33 + i * 0.2) % 1;
-                    ctx.fillStyle = `rgba(190, 250, 255, ${1 - bt})`;
-                    ctx.beginPath();
-                    ctx.arc(Math.sin(bt * 6 + b) * 6, -16 - bt * 26, 2.5 * (1 - bt * 0.4), 0, Math.PI * 2);
-                    ctx.fill();
+                // Rising transparent cyan/turquoise bubbles
+                for (let b = 0; b < 4; b++) {
+                    const bt = (time * 0.95 + b * 0.25 + i * 0.17) % 1;
+                    const by = -16 - bt * 38;
+                    const bx = Math.sin(bt * 7.2 + b * 1.6) * (4 + bt * 5);
+                    const br = (1.6 + (b % 3) * 0.9) * (0.85 + bt * 0.35);
+                    const fade = Math.min(1, bt * 4) * (1 - bt) * this._getSurfaceFade(st.y + by, worldH);
+                    if (fade > 0.02) {
+                        this._drawSingleBubble(ctx, bx, by, br, fade * 0.65, b % 2 === 0 ? 'cyan' : 'turquoise');
+                    }
                 }
                 ctx.restore();
             }
@@ -648,6 +710,47 @@
                 ctx.stroke();
                 ctx.restore();
             }
+        },
+
+        _drawTreasureSparkles(ctx, items, chest, time, camera, viewW, viewH) {
+            ctx.save();
+            if (items) {
+                for (let i = 0; i < items.length; i++) {
+                    const it = items[i];
+                    if (it.collected) continue;
+                    if (it.x < camera.x - 40 || it.x > camera.x + viewW + 40 ||
+                        it.y < camera.y - 40 || it.y > camera.y + viewH + 40) {
+                        continue;
+                    }
+                    const rgb = it.type === 'crystal' ? '56, 242, 255' : '255, 209, 102';
+                    for (let s = 0; s < 3; s++) {
+                        const phase = time * 1.6 + i * 1.3 + s * 2.1;
+                        const ox = Math.cos(phase * 0.9) * (14 + s * 4);
+                        const oy = -((phase * 12) % 26) + 8;
+                        const alpha = (1 - ((phase * 12) % 26) / 26) * 0.48;
+                        ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+                        ctx.beginPath();
+                        ctx.arc(it.x + ox, it.y + oy, 1.7, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            }
+            if (chest && chest.x >= camera.x - 60 && chest.x <= camera.x + viewW + 60 &&
+                chest.y >= camera.y - 60 && chest.y <= camera.y + viewH + 60) {
+                for (let s = 0; s < 6; s++) {
+                    const phase = time * 1.4 + s * 1.05;
+                    const ox = Math.sin(phase) * (24 + (s % 3) * 8);
+                    const oy = -((phase * 14) % 42) + 10;
+                    const alpha = (1 - ((phase * 14) % 42) / 42) * 0.55;
+                    ctx.fillStyle = s % 2 === 0
+                        ? `rgba(255, 215, 102, ${alpha.toFixed(3)})`
+                        : `rgba(56, 242, 255, ${alpha.toFixed(3)})`;
+                    ctx.beginPath();
+                    ctx.arc(chest.x + ox, chest.y + oy, 2.2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            ctx.restore();
         },
 
         _drawCollectibles(ctx, items, time) {
@@ -836,6 +939,13 @@
                         ctx.beginPath();
                         ctx.arc(0, -10, 6 + Math.sin(time * 20) * 2, 0, Math.PI * 2);
                         ctx.fill();
+                    } else {
+                        // Subtle idle simmering rim shimmer matching vent bubbles
+                        const simmer = 0.4 + Math.sin(time * 3.5 + i) * 0.25;
+                        ctx.fillStyle = `rgba(56, 242, 255, ${(0.18 * simmer).toFixed(3)})`;
+                        ctx.beginPath();
+                        ctx.ellipse(0, -5, 9, 3.5, 0, 0, Math.PI * 2);
+                        ctx.fill();
                     }
                 }
                 ctx.restore();
@@ -844,55 +954,91 @@
 
         _drawDiver(ctx, diver, theme, time) {
             ctx.save();
-            ctx.translate(diver.x, diver.y);
+            const swim = diver.swimIntensity !== undefined ? diver.swimIntensity : 0;
+            const idleBob = Math.sin(diver.idleBobPhase || time * 2.2) * (2.8 * (1 - swim * 0.65));
+            const turnScale = diver.facingBlend !== undefined ? diver.facingBlend : diver.facing;
+            const sx = Math.abs(turnScale) < 0.2 ? (diver.facing >= 0 ? 0.2 : -0.2) : turnScale;
+            const suitFlex = Math.sin(diver.suitBreath || time * 2.6) * 0.035;
+
+            ctx.translate(diver.x, diver.y + idleBob);
 
             // Hurt blink
             if (diver.invulnTimer > 0 && Math.floor(diver.invulnTimer * 16) % 2 === 0) {
                 ctx.globalAlpha = 0.45;
             }
 
+            // Subtle visibility aura so the diver always stands out cleanly against deep water
+            const auraRadius = theme === 'abyss' ? 32 : 26;
+            const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, auraRadius);
+            aura.addColorStop(0, theme === 'abyss' ? 'rgba(56, 242, 255, 0.22)' : 'rgba(56, 242, 255, 0.14)');
+            aura.addColorStop(1, 'rgba(56, 242, 255, 0)');
+            ctx.fillStyle = aura;
+            ctx.beginPath();
+            ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
+            ctx.fill();
+
             // Headlamp cone in dark abyss
             if (theme === 'abyss') {
                 ctx.save();
-                ctx.scale(diver.facing, 1);
-                ctx.rotate(diver.angle * diver.facing);
-                const beam = ctx.createRadialGradient(10, -4, 4, 110, -4, 130);
-                beam.addColorStop(0, 'rgba(190, 250, 255, 0.35)');
+                ctx.scale(sx, 1);
+                ctx.rotate(diver.angle);
+                const beam = ctx.createRadialGradient(10, -4, 4, 115, -4, 135);
+                beam.addColorStop(0, 'rgba(190, 250, 255, 0.36)');
                 beam.addColorStop(1, 'rgba(56, 242, 255, 0)');
                 ctx.fillStyle = beam;
                 ctx.beginPath();
                 ctx.moveTo(8, -4);
-                ctx.lineTo(165, -55);
-                ctx.lineTo(165, 45);
+                ctx.lineTo(170, -56);
+                ctx.lineTo(170, 46);
                 ctx.closePath();
                 ctx.fill();
                 ctx.restore();
             }
 
-            ctx.scale(diver.facing, 1);
-            ctx.rotate(diver.angle * diver.facing);
+            ctx.scale(sx, 1);
+            ctx.rotate(diver.angle);
 
-            const kick = Math.sin(diver.kickPhase) * 6;
-            const armStroke = Math.cos(diver.kickPhase) * 4;
+            const amp = 2.6 + swim * 4.4;
+            const kickA = Math.sin(diver.kickPhase) * amp;
+            const kickB = Math.sin(diver.kickPhase + Math.PI) * amp;
+            const flipperWaveA = Math.cos(diver.kickPhase) * (0.18 + swim * 0.24);
+            const flipperWaveB = Math.cos(diver.kickPhase + Math.PI) * (0.18 + swim * 0.24);
+            const armStroke = Math.cos(diver.kickPhase) * (2.2 + swim * 3.4);
+            const vTilt = (diver.verticalBias || 0) * 2.0;
 
-            // Flippers & Legs
-            ctx.strokeStyle = '#0284c7';
-            ctx.lineWidth = 5;
+            // Back Swimming Arm (subtle depth layer)
+            ctx.strokeStyle = '#0ea5e9';
+            ctx.lineWidth = 3.4;
             ctx.lineCap = 'round';
             ctx.beginPath();
-            ctx.moveTo(-8, 4);
-            ctx.lineTo(-19, 7 + kick);
-            ctx.moveTo(-8, -2);
-            ctx.lineTo(-19, -3 - kick);
+            ctx.moveTo(1, -2);
+            ctx.lineTo(9, -3 - armStroke * 0.6 + vTilt * 0.4);
+            ctx.stroke();
+
+            // Flippers & Legs (alternating smooth flutter kick)
+            ctx.strokeStyle = '#0284c7';
+            ctx.lineWidth = 4.8;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-8, 3.5);
+            ctx.quadraticCurveTo(-14, 4.5 + kickA * 0.45, -19, 6.5 + kickA);
+            ctx.moveTo(-8, -1.5);
+            ctx.quadraticCurveTo(-14, -2 + kickB * 0.45, -19, -2.5 + kickB);
             ctx.stroke();
 
             ctx.fillStyle = '#ffd166';
+            ctx.strokeStyle = '#b45309';
+            ctx.lineWidth = 1;
             ctx.beginPath();
-            ctx.ellipse(-22, 8 + kick, 6, 3, 0.2, 0, Math.PI * 2);
-            ctx.ellipse(-22, -3 - kick, 6, 3, -0.2, 0, Math.PI * 2);
+            ctx.ellipse(-22, 7 + kickA, 6.2, 2.9, 0.16 + flipperWaveA, 0, Math.PI * 2);
             ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.ellipse(-22, -2.5 + kickB, 6.2, 2.9, -0.16 + flipperWaveB, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
 
-            // Oxygen tank on back
+            // Oxygen tank on back (with subtle valve highlight)
             ctx.fillStyle = '#38f2ff';
             ctx.strokeStyle = '#075985';
             ctx.lineWidth = 1.5;
@@ -901,21 +1047,33 @@
             ctx.fill();
             ctx.stroke();
 
-            // Wetsuit Torso
+            ctx.fillStyle = '#ffd166';
+            ctx.fillRect(-10, -13, 4, 2.5);
+
+            // Wetsuit Torso (subtle breathing / suit flex)
             ctx.fillStyle = '#00b4d8';
             ctx.strokeStyle = '#7ef9ff';
             ctx.lineWidth = 1.8;
             ctx.beginPath();
-            ctx.ellipse(0, 1, 11, 7.5, 0, 0, Math.PI * 2);
+            ctx.ellipse(0, 1, 11.2 * (1 + suitFlex), 7.6 * (1 - suitFlex * 0.5), 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
 
-            // Swimming Arm
+            // Wetsuit belt & shoulder accent
+            ctx.strokeStyle = 'rgba(255, 209, 102, 0.8)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-4, -5.5);
+            ctx.lineTo(-4, 7.5);
+            ctx.stroke();
+
+            // Front Swimming Arm
             ctx.strokeStyle = '#38f2ff';
             ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
             ctx.beginPath();
             ctx.moveTo(2, 4);
-            ctx.lineTo(11, 7 + armStroke);
+            ctx.quadraticCurveTo(6.5, 5.5 + armStroke * 0.35, 11, 6.5 + armStroke + vTilt * 0.5);
             ctx.stroke();
 
             // Golden Diving Helmet
@@ -923,7 +1081,7 @@
             ctx.strokeStyle = '#b45309';
             ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.arc(8, -4, 9.5, 0, Math.PI * 2);
+            ctx.arc(8, -4 + vTilt * 0.25, 9.5, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
 
@@ -932,14 +1090,14 @@
             ctx.strokeStyle = '#e0f2fe';
             ctx.lineWidth = 1.5;
             ctx.beginPath();
-            ctx.ellipse(11, -4, 5.2, 4.4, 0, 0, Math.PI * 2);
+            ctx.ellipse(11, -4 + vTilt * 0.25, 5.2, 4.4, 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
 
             // Visor highlight
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
             ctx.beginPath();
-            ctx.ellipse(10, -5.5, 2.2, 1.2, -0.3, 0, Math.PI * 2);
+            ctx.ellipse(10, -5.5 + vTilt * 0.25, 2.3, 1.2, -0.3, 0, Math.PI * 2);
             ctx.fill();
 
             ctx.restore();
@@ -957,47 +1115,158 @@
             ctx.restore();
         },
 
-        _drawBubbles(ctx, bubbles, time) {
-            ctx.save();
-            for (let i = 0; i < bubbles.length; i++) {
-                const b = bubbles[i];
-                const x = b.x + Math.sin(time * 2 + b.wobble) * 5;
-                ctx.fillStyle = `rgba(186, 230, 253, ${b.alpha})`;
-                ctx.strokeStyle = `rgba(255, 255, 255, ${b.alpha * 1.1})`;
-                ctx.lineWidth = 1;
+        _getSurfaceFade(y, worldH) {
+            // Smooth fade-out as particles approach the top water surface (no abrupt pop)
+            const topEnd = 24;
+            const topStart = 108;
+            let fade = 1;
+            if (y < topStart) {
+                const t = Math.max(0, Math.min(1, (y - topEnd) / (topStart - topEnd)));
+                fade = t * t * (3 - 2 * t); // smoothstep
+            }
+            // Gentle fade-in as ambient bubbles emerge from the bottom edge
+            if (worldH && y > worldH - 48) {
+                const bt = Math.max(0, Math.min(1, (worldH - 4 - y) / 44));
+                fade *= bt * bt * (3 - 2 * bt);
+            }
+            return fade;
+        },
+
+        _drawSingleBubble(ctx, x, y, r, alpha, tint) {
+            if (alpha <= 0.01 || r <= 0.3) return;
+            // Subtle transparent cyan/turquoise/aqua tint palette
+            let fillRgb = '126, 249, 255';
+            let rimRgb = '186, 248, 255';
+            if (tint === 'turquoise') {
+                fillRgb = '45, 212, 191';
+                rimRgb = '153, 246, 228';
+            } else if (tint === 'aqua') {
+                fillRgb = '56, 242, 255';
+                rimRgb = '224, 247, 255';
+            } else if (tint === 'warm') {
+                fillRgb = '254, 215, 170';
+                rimRgb = '255, 237, 213';
+            }
+
+            // Transparent body with slightly denser edge for glass-like bubble depth
+            ctx.fillStyle = `rgba(${fillRgb}, ${(alpha * 0.24).toFixed(3)})`;
+            ctx.strokeStyle = `rgba(${rimRgb}, ${Math.min(0.82, alpha * 1.15).toFixed(3)})`;
+            ctx.lineWidth = r >= 4.5 ? 1.15 : 0.9;
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // Subtle upper-left specular highlight
+            if (r >= 2.1) {
+                ctx.fillStyle = `rgba(240, 253, 255, ${Math.min(0.78, alpha * 1.35).toFixed(3)})`;
                 ctx.beginPath();
-                ctx.arc(x, b.y, b.r, 0, Math.PI * 2);
+                ctx.arc(x - r * 0.32, y - r * 0.32, r * 0.24, 0, Math.PI * 2);
                 ctx.fill();
+            }
+            // Tiny faint counter-reflection on larger bubbles
+            if (r >= 4.2) {
+                ctx.strokeStyle = `rgba(94, 234, 212, ${Math.min(0.45, alpha * 0.72).toFixed(3)})`;
+                ctx.lineWidth = 0.9;
+                ctx.beginPath();
+                ctx.arc(x, y, r * 0.68, 0.25, 1.15);
                 ctx.stroke();
             }
+        },
+
+        _drawBubbles(ctx, ambient, time, camera, viewW, viewH, worldH, theme) {
+            if (!ambient) return;
+            const abyssBoost = theme === 'abyss' ? 1.22 : 1;
+            const drawList = (list, isCluster) => {
+                if (!list || !list.length) return;
+                for (let i = 0; i < list.length; i++) {
+                    const b = list[i];
+                    const x = b.x + Math.sin(time * (b.wobbleSpeed || 2) + b.wobble) * (b.wobbleAmp || 5);
+                    if (x < camera.x - 20 || x > camera.x + viewW + 20 ||
+                        b.y < camera.y - 20 || b.y > camera.y + viewH + 20) {
+                        continue;
+                    }
+                    const surfaceFade = this._getSurfaceFade(b.y, worldH);
+                    if (surfaceFade <= 0.01) continue;
+                    const lifeFade = isCluster && b.life < 1.2 ? Math.max(0, b.life / 1.2) : 1;
+                    const alpha = Math.min(0.62, b.alpha * abyssBoost) * surfaceFade * lifeFade;
+                    this._drawSingleBubble(ctx, x, b.y, b.r, alpha, b.tint);
+                }
+            };
+
+            ctx.save();
+            drawList(ambient.bubbles, false);
+            drawList(ambient.clusterBubbles, true);
             ctx.restore();
         },
 
-        _drawParticles(ctx, particles) {
+        _drawParticles(ctx, particles, worldH, theme) {
+            if (!particles || !particles.length) return;
+            const abyssBoost = theme === 'abyss' ? 1.18 : 1;
             ctx.save();
             for (let i = 0; i < particles.length; i++) {
                 const p = particles[i];
-                const alpha = Math.max(0, p.life / p.maxLife);
-                ctx.globalAlpha = alpha;
+                const lifeRatio = Math.max(0, p.life / p.maxLife);
+                const baseAlpha = (p.alpha !== undefined ? p.alpha : 1) * lifeRatio;
+                if (baseAlpha <= 0.01) continue;
+
                 if (p.kind === 'ring') {
+                    const easeOut = 1 - (1 - lifeRatio) * (1 - lifeRatio);
+                    const rad = p.size + (1 - lifeRatio) * 26;
+                    ctx.globalAlpha = baseAlpha * 0.85;
                     ctx.strokeStyle = p.color;
-                    ctx.lineWidth = 2.5;
-                    const rad = p.size + (1 - alpha) * 28;
+                    ctx.lineWidth = 1.4 + lifeRatio * 1.4;
                     ctx.beginPath();
                     ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
                     ctx.stroke();
-                } else if (p.kind === 'bubble') {
-                    ctx.strokeStyle = '#bae6fd';
-                    ctx.fillStyle = 'rgba(186, 230, 253, 0.35)';
-                    ctx.lineWidth = 1.2;
+
+                    // Faint inner cyan shimmer ring
+                    ctx.globalAlpha = baseAlpha * 0.4 * easeOut;
+                    ctx.strokeStyle = '#7ef9ff';
+                    ctx.lineWidth = 1;
                     ctx.beginPath();
-                    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-                    ctx.fill();
+                    ctx.arc(p.x, p.y, Math.max(2, rad - 5), 0, Math.PI * 2);
                     ctx.stroke();
-                } else {
+                } else if (p.kind === 'bubble') {
+                    const surfaceFade = this._getSurfaceFade(p.y, worldH);
+                    if (surfaceFade <= 0.01) continue;
+                    // Gentle bubble grow-in during first moments of life
+                    const ageScale = lifeRatio > 0.85 ? (0.72 + (1 - lifeRatio) * 1.85) : 1;
+                    ctx.globalAlpha = 1;
+                    this._drawSingleBubble(
+                        ctx,
+                        p.x,
+                        p.y,
+                        p.size * ageScale,
+                        Math.min(0.68, baseAlpha * 0.72 * abyssBoost) * surfaceFade,
+                        p.tint || 'cyan'
+                    );
+                } else if (p.shape === 'glint') {
+                    const s = p.size * (0.55 + lifeRatio * 0.65);
+                    ctx.globalAlpha = baseAlpha;
                     ctx.fillStyle = p.color;
                     ctx.beginPath();
-                    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                    ctx.moveTo(p.x, p.y - s * 1.7);
+                    ctx.lineTo(p.x + s * 0.55, p.y - s * 0.55);
+                    ctx.lineTo(p.x + s * 1.7, p.y);
+                    ctx.lineTo(p.x + s * 0.55, p.y + s * 0.55);
+                    ctx.lineTo(p.x, p.y + s * 1.7);
+                    ctx.lineTo(p.x - s * 0.55, p.y + s * 0.55);
+                    ctx.lineTo(p.x - s * 1.7, p.y);
+                    ctx.lineTo(p.x - s * 0.55, p.y - s * 0.55);
+                    ctx.closePath();
+                    ctx.fill();
+                } else {
+                    // Subtle soft halo + crisp core for treasure/action sparks
+                    ctx.globalAlpha = baseAlpha * 0.28;
+                    ctx.fillStyle = p.color;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size * 1.85, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.globalAlpha = baseAlpha;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size * (0.65 + lifeRatio * 0.35), 0, Math.PI * 2);
                     ctx.fill();
                 }
             }
