@@ -56,6 +56,13 @@
         }
     };
 
+    const TUBE_CORAL_SHAPES = [
+        { ox: -9, w: 5.5, h: 20, tilt: -2.5 },
+        { ox: -2, w: 6.5, h: 29, tilt: -0.5 },
+        { ox: 6, w: 6, h: 24, tilt: 2.2 },
+        { ox: 12, w: 4.8, h: 16, tilt: 3.5 }
+    ];
+
     const Renderer = {
         render(ctx, state, viewW, viewH) {
             const { level, diver, camera, time, ambient, particles, decorations, treasureAnim } = state;
@@ -335,62 +342,481 @@
 
         _drawDecorations(ctx, decorations, time, camera, viewW, viewH) {
             if (!decorations) return;
+            const minX = camera.x - 80;
+            const maxX = camera.x + viewW + 80;
+            const minY = camera.y - 90;
+            const maxY = camera.y + viewH + 80;
+
             for (let i = 0; i < decorations.length; i++) {
                 const d = decorations[i];
-                if (d.x < camera.x - 60 || d.x > camera.x + viewW + 60 || d.y < camera.y - 80 || d.y > camera.y + viewH + 60) {
+                if (d.x < minX || d.x > maxX || d.y < minY || d.y > maxY) {
                     continue;
                 }
-                if (d.kind === 'kelp') {
-                    ctx.save();
-                    ctx.strokeStyle = d.color;
-                    ctx.lineWidth = 4;
-                    ctx.lineCap = 'round';
-                    ctx.beginPath();
-                    ctx.moveTo(d.x, d.y);
-                    const sway1 = Math.sin(time * 1.8 + d.phase) * 9;
-                    const sway2 = Math.sin(time * 1.8 + d.phase + 1.1) * 14;
-                    ctx.quadraticCurveTo(d.x + sway1, d.y - d.height * 0.5, d.x + sway2, d.y - d.height);
-                    ctx.stroke();
 
-                    // Small leaf blades
-                    ctx.fillStyle = d.color;
-                    ctx.globalAlpha = 0.7;
-                    ctx.beginPath();
-                    ctx.ellipse(d.x + sway1 * 0.8 + 5, d.y - d.height * 0.55, 6, 3, 0.4, 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.restore();
-                } else if (d.kind === 'coral') {
-                    ctx.save();
-                    const pulse = 0.85 + Math.sin(time * 2 + d.phase) * 0.15;
-                    ctx.strokeStyle = d.color;
-                    ctx.lineWidth = 4;
-                    ctx.lineCap = 'round';
-                    ctx.globalAlpha = 0.82 * pulse;
-                    ctx.beginPath();
-                    ctx.moveTo(d.x, d.y);
-                    ctx.lineTo(d.x, d.y - 16);
-                    ctx.moveTo(d.x, d.y - 10);
-                    ctx.lineTo(d.x - 10, d.y - 22);
-                    ctx.moveTo(d.x, d.y - 12);
-                    ctx.lineTo(d.x + 10, d.y - 24);
-                    ctx.stroke();
-                    ctx.fillStyle = '#fff5f8';
-                    ctx.beginPath();
-                    ctx.arc(d.x - 10, d.y - 22, 2.3, 0, Math.PI * 2);
-                    ctx.arc(d.x + 10, d.y - 24, 2.3, 0, Math.PI * 2);
-                    ctx.arc(d.x, d.y - 18, 2.3, 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.restore();
-                } else if (d.kind === 'pillar') {
+                const kind = d.kind;
+                const phase = d.phase || 0;
+                const scale = d.scale || 1;
+
+                if (kind === 'tallSeaweed' || kind === 'kelp') {
+                    this._drawTallSeaweed(ctx, d, time, phase);
+                } else if (kind === 'seaGrass') {
+                    this._drawSeaGrass(ctx, d, time, phase);
+                } else if (kind === 'floatingPlant') {
+                    this._drawFloatingPlant(ctx, d, time, phase);
+                } else if (kind === 'vine') {
+                    this._drawUnderwaterVine(ctx, d, time, phase);
+                } else if (kind === 'smallFlora') {
+                    this._drawSmallFlora(ctx, d, time, phase);
+                } else if (kind === 'branchingCoral' || kind === 'coral') {
+                    this._drawBranchingCoral(ctx, d, time, phase, scale);
+                } else if (kind === 'fanCoral') {
+                    this._drawFanCoral(ctx, d, time, phase, scale);
+                } else if (kind === 'tubeCoral') {
+                    this._drawTubeCoral(ctx, d, time, phase, scale);
+                } else if (kind === 'softCoral') {
+                    this._drawSoftCoral(ctx, d, time, phase, scale);
+                } else if (kind === 'reefCluster') {
+                    this._drawReefCluster(ctx, d, time, phase, scale);
+                } else if (kind === 'pillar') {
                     ctx.save();
                     ctx.fillStyle = 'rgba(255, 209, 102, 0.12)';
                     ctx.fillRect(d.x - 10, d.y - 36, 20, 36);
                     ctx.strokeStyle = 'rgba(255, 209, 102, 0.35)';
                     ctx.lineWidth = 1.5;
                     ctx.strokeRect(d.x - 10, d.y - 36, 20, 36);
+                    // Subtle overgrown moss at pillar base
+                    ctx.fillStyle = 'rgba(16, 185, 129, 0.45)';
+                    ctx.beginPath();
+                    ctx.ellipse(d.x - 5, d.y - 2, 7, 3, 0, Math.PI, Math.PI * 2);
+                    ctx.ellipse(d.x + 6, d.y - 2, 6, 2.5, 0, Math.PI, Math.PI * 2);
+                    ctx.fill();
                     ctx.restore();
                 }
             }
+        },
+
+        _drawTallSeaweed(ctx, d, time, phase) {
+            const h = d.height || 38;
+            const sway1 = Math.sin(time * 1.45 + phase) * 6;
+            const sway2 = Math.sin(time * 1.45 + phase - 0.9) * 11;
+            const sway3 = Math.sin(time * 1.45 + phase - 1.8) * 14;
+
+            ctx.save();
+            if (d.glow) {
+                ctx.fillStyle = d.color;
+                ctx.globalAlpha = 0.08;
+                ctx.beginPath();
+                ctx.arc(d.x + sway2 * 0.6, d.y - h * 0.65, 18, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Secondary shorter stalk
+            ctx.strokeStyle = d.color;
+            ctx.globalAlpha = 0.65;
+            ctx.lineWidth = 3;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(d.x - 4, d.y);
+            ctx.quadraticCurveTo(d.x - 4 + sway1 * 0.7, d.y - h * 0.35, d.x - 5 + sway2 * 0.8, d.y - h * 0.72);
+            ctx.stroke();
+
+            // Primary undulating ribbon stalk
+            ctx.globalAlpha = 0.88;
+            ctx.lineWidth = 3.6;
+            ctx.beginPath();
+            ctx.moveTo(d.x, d.y);
+            ctx.bezierCurveTo(
+                d.x + sway1, d.y - h * 0.33,
+                d.x + sway2, d.y - h * 0.66,
+                d.x + sway3, d.y - h
+            );
+            ctx.stroke();
+
+            // Alternating leaf blades along stalk
+            ctx.fillStyle = d.color;
+            ctx.globalAlpha = 0.72;
+            const leafCount = 4;
+            for (let j = 1; j <= leafCount; j++) {
+                const t = j / (leafCount + 0.5);
+                const lx = d.x + sway1 * (1 - t) + sway3 * t;
+                const ly = d.y - h * t;
+                const dir = j % 2 === 0 ? 1 : -1;
+                ctx.beginPath();
+                ctx.ellipse(lx + dir * 5.5, ly, 6.2, 2.6, dir * 0.45 + sway2 * 0.02, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            if (d.glow) {
+                ctx.fillStyle = d.accentColor || '#38f2ff';
+                ctx.globalAlpha = 0.55 + Math.sin(time * 2.2 + phase) * 0.25;
+                ctx.beginPath();
+                ctx.arc(d.x + sway3, d.y - h, 2.2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        },
+
+        _drawSeaGrass(ctx, d, time, phase) {
+            const h = d.height || 26;
+            const blades = d.blades || 5;
+            ctx.save();
+            ctx.strokeStyle = d.color;
+            ctx.lineCap = 'round';
+            ctx.lineWidth = 2.4;
+
+            for (let b = 0; b < blades; b++) {
+                const offset = (b - (blades - 1) * 0.5) * 4.2;
+                const bh = h * (0.72 + ((b * 37) % 10) * 0.032);
+                const sway = Math.sin(time * 1.7 + phase + b * 0.55) * (6 + b * 0.8);
+                ctx.globalAlpha = 0.68 + (b % 2) * 0.16;
+                ctx.beginPath();
+                ctx.moveTo(d.x + offset, d.y);
+                ctx.quadraticCurveTo(
+                    d.x + offset + sway * 0.4, d.y - bh * 0.55,
+                    d.x + offset + sway, d.y - bh
+                );
+                ctx.stroke();
+            }
+            ctx.restore();
+        },
+
+        _drawFloatingPlant(ctx, d, time, phase) {
+            const h = d.height || 36;
+            const sway = Math.sin(time * 1.3 + phase) * 8;
+            const bob = Math.sin(time * 2.1 + phase) * 2.2;
+
+            ctx.save();
+            // Tethered buoyant stems
+            ctx.strokeStyle = d.color;
+            ctx.lineWidth = 2;
+            ctx.lineCap = 'round';
+            ctx.globalAlpha = 0.78;
+
+            for (let s = -1; s <= 1; s += 2) {
+                const topX = d.x + s * 7 + sway * (0.8 + s * 0.15);
+                const topY = d.y - h * (s < 0 ? 0.78 : 1) + bob;
+                ctx.beginPath();
+                ctx.moveTo(d.x + s * 2, d.y);
+                ctx.quadraticCurveTo(d.x + s * 5 + sway * 0.4, d.y - h * 0.5, topX, topY);
+                ctx.stroke();
+
+                // Buoyant floating frond
+                ctx.fillStyle = d.color;
+                ctx.beginPath();
+                ctx.ellipse(topX, topY, 6.5, 3.2, sway * 0.03 + s * 0.25, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Tiny air-bladder pearl
+                ctx.fillStyle = d.accentColor || '#7ef9ff';
+                ctx.globalAlpha = d.glow ? 0.75 : 0.55;
+                ctx.beginPath();
+                ctx.arc(topX + s * 2, topY - 3, 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 0.78;
+            }
+            ctx.restore();
+        },
+
+        _drawUnderwaterVine(ctx, d, time, phase) {
+            const h = d.height || 28;
+            const sway1 = Math.sin(time * 1.35 + phase) * 5;
+            const sway2 = Math.sin(time * 1.35 + phase - 1.1) * 9;
+
+            ctx.save();
+            ctx.strokeStyle = d.color;
+            ctx.lineWidth = 2.4;
+            ctx.lineCap = 'round';
+            ctx.globalAlpha = 0.78;
+            ctx.beginPath();
+            ctx.moveTo(d.x, d.y);
+            ctx.quadraticCurveTo(d.x + sway1, d.y + h * 0.5, d.x + sway2, d.y + h);
+            ctx.stroke();
+
+            // Hanging leaves along vine
+            ctx.fillStyle = d.color;
+            for (let j = 1; j <= 3; j++) {
+                const t = j / 3.5;
+                const lx = d.x + sway1 * (1 - t) + sway2 * t;
+                const ly = d.y + h * t;
+                const dir = j % 2 === 0 ? 1 : -1;
+                ctx.beginPath();
+                ctx.ellipse(lx + dir * 4, ly, 4.5, 2.1, dir * 0.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            if (d.glow) {
+                ctx.fillStyle = d.accentColor || '#38f2ff';
+                ctx.globalAlpha = 0.55 + Math.sin(time * 2.0 + phase) * 0.25;
+                ctx.beginPath();
+                ctx.arc(d.x + sway2, d.y + h, 2.2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        },
+
+        _drawSmallFlora(ctx, d, time, phase) {
+            const sway = Math.sin(time * 1.9 + phase) * 2.5;
+            ctx.save();
+            // Seabed moss cushion
+            ctx.fillStyle = d.color;
+            ctx.globalAlpha = 0.65;
+            ctx.beginPath();
+            ctx.ellipse(d.x, d.y - 2, 10, 4, 0, Math.PI, Math.PI * 2);
+            ctx.fill();
+
+            // Small swaying shoots
+            ctx.strokeStyle = d.color;
+            ctx.lineWidth = 2;
+            ctx.lineCap = 'round';
+            ctx.globalAlpha = 0.82;
+            ctx.beginPath();
+            ctx.moveTo(d.x - 4, d.y - 2);
+            ctx.lineTo(d.x - 5 + sway, d.y - 11);
+            ctx.moveTo(d.x + 3, d.y - 2);
+            ctx.lineTo(d.x + 4 + sway * 0.8, d.y - 13);
+            ctx.stroke();
+
+            // Tiny polyp buds
+            ctx.fillStyle = d.accentColor || '#ffd166';
+            ctx.globalAlpha = d.glow ? (0.7 + Math.sin(time * 2.4 + phase) * 0.25) : 0.78;
+            ctx.beginPath();
+            ctx.arc(d.x - 5 + sway, d.y - 12, 2, 0, Math.PI * 2);
+            ctx.arc(d.x + 4 + sway * 0.8, d.y - 14, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        },
+
+        _drawBranchingCoral(ctx, d, time, phase, scale) {
+            const sway = Math.sin(time * 1.15 + phase) * 1.8;
+            ctx.save();
+            ctx.translate(d.x, d.y);
+            ctx.scale(scale, scale);
+
+            if (d.glow) {
+                ctx.fillStyle = d.color;
+                ctx.globalAlpha = 0.1;
+                ctx.beginPath();
+                ctx.arc(0, -18, 22, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Small reef base
+            ctx.fillStyle = 'rgba(15, 45, 70, 0.7)';
+            ctx.beginPath();
+            ctx.ellipse(0, -1, 11, 4, 0, Math.PI, Math.PI * 2);
+            ctx.fill();
+
+            // Main branching skeleton
+            ctx.strokeStyle = d.color;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.globalAlpha = 0.88;
+            ctx.lineWidth = 4.5;
+            ctx.beginPath();
+            ctx.moveTo(0, -2);
+            ctx.lineTo(sway * 0.4, -15);
+            ctx.stroke();
+
+            ctx.lineWidth = 3.2;
+            ctx.beginPath();
+            ctx.moveTo(sway * 0.3, -10);
+            ctx.lineTo(-10 + sway * 0.7, -22);
+            ctx.lineTo(-14 + sway, -30);
+            ctx.moveTo(-7 + sway * 0.6, -19);
+            ctx.lineTo(-4 + sway * 0.9, -29);
+            ctx.moveTo(sway * 0.35, -13);
+            ctx.lineTo(9 + sway * 0.7, -23);
+            ctx.lineTo(13 + sway, -31);
+            ctx.moveTo(6 + sway * 0.6, -20);
+            ctx.lineTo(4 + sway * 0.9, -28);
+            ctx.stroke();
+
+            // Bright coral tips
+            ctx.fillStyle = d.glow ? (d.accentColor || '#7ef9ff') : '#fff5f8';
+            ctx.globalAlpha = d.glow ? (0.75 + Math.sin(time * 2.2 + phase) * 0.2) : 0.85;
+            ctx.beginPath();
+            ctx.arc(-14 + sway, -30, 2.2, 0, Math.PI * 2);
+            ctx.arc(-4 + sway * 0.9, -29, 2.0, 0, Math.PI * 2);
+            ctx.arc(13 + sway, -31, 2.2, 0, Math.PI * 2);
+            ctx.arc(4 + sway * 0.9, -28, 2.0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        },
+
+        _drawFanCoral(ctx, d, time, phase, scale) {
+            const sway = Math.sin(time * 1.25 + phase) * 2.4;
+            ctx.save();
+            ctx.translate(d.x, d.y);
+            ctx.scale(scale, scale);
+
+            if (d.glow) {
+                ctx.fillStyle = d.color;
+                ctx.globalAlpha = 0.09;
+                ctx.beginPath();
+                ctx.arc(sway * 0.5, -18, 21, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Translucent fan membrane
+            ctx.fillStyle = d.color;
+            ctx.globalAlpha = 0.24;
+            ctx.beginPath();
+            ctx.moveTo(0, -6);
+            ctx.quadraticCurveTo(-18 + sway * 0.5, -16, -14 + sway, -30);
+            ctx.quadraticCurveTo(sway, -36, 14 + sway, -30);
+            ctx.quadraticCurveTo(18 + sway * 0.5, -16, 0, -6);
+            ctx.fill();
+
+            // Radiating lacy ribs
+            ctx.strokeStyle = d.color;
+            ctx.lineCap = 'round';
+            ctx.globalAlpha = 0.86;
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(0, -8);
+            ctx.stroke();
+
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            for (let r = -3; r <= 3; r++) {
+                const tx = r * 4.4 + sway;
+                const ty = -29 + Math.abs(r) * 1.5;
+                ctx.moveTo(0, -7);
+                ctx.quadraticCurveTo(r * 2.2 + sway * 0.4, -18, tx, ty);
+            }
+            ctx.stroke();
+
+            // Delicate outer rim arc
+            ctx.strokeStyle = d.accentColor || '#fff5f8';
+            ctx.globalAlpha = 0.55;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(sway * 0.6, -10, 20, -Math.PI * 0.82, -Math.PI * 0.18);
+            ctx.stroke();
+            ctx.restore();
+        },
+
+        _drawTubeCoral(ctx, d, time, phase, scale) {
+            const pulse = 0.85 + Math.sin(time * 2.0 + phase) * 0.15;
+            ctx.save();
+            ctx.translate(d.x, d.y);
+            ctx.scale(scale, scale);
+
+            if (d.glow) {
+                ctx.fillStyle = d.color;
+                ctx.globalAlpha = 0.11 * pulse;
+                ctx.beginPath();
+                ctx.arc(0, -18, 20, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            for (let t = 0; t < TUBE_CORAL_SHAPES.length; t++) {
+                const tb = TUBE_CORAL_SHAPES[t];
+                const topX = tb.ox + tb.tilt;
+                const topY = -tb.h;
+
+                // Tube body
+                ctx.fillStyle = d.color;
+                ctx.globalAlpha = 0.82;
+                ctx.beginPath();
+                ctx.moveTo(tb.ox - tb.w * 0.5, 0);
+                ctx.lineTo(topX - tb.w * 0.55, topY);
+                ctx.lineTo(topX + tb.w * 0.55, topY);
+                ctx.lineTo(tb.ox + tb.w * 0.5, 0);
+                ctx.closePath();
+                ctx.fill();
+
+                // Rim & hollow opening
+                ctx.fillStyle = d.accentColor || '#fff5f8';
+                ctx.globalAlpha = d.glow ? 0.85 * pulse : 0.72;
+                ctx.beginPath();
+                ctx.ellipse(topX, topY, tb.w * 0.6, 2.3, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = 'rgba(2, 12, 27, 0.75)';
+                ctx.beginPath();
+                ctx.ellipse(topX, topY, tb.w * 0.34, 1.3, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        },
+
+        _drawSoftCoral(ctx, d, time, phase, scale) {
+            ctx.save();
+            ctx.translate(d.x, d.y);
+            ctx.scale(scale, scale);
+
+            if (d.glow) {
+                ctx.fillStyle = d.color;
+                ctx.globalAlpha = 0.1;
+                ctx.beginPath();
+                ctx.arc(0, -14, 19, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Cushioned base
+            ctx.fillStyle = d.color;
+            ctx.globalAlpha = 0.72;
+            ctx.beginPath();
+            ctx.ellipse(0, -3, 12, 5, 0, Math.PI, Math.PI * 2);
+            ctx.fill();
+
+            // Swaying soft polyps
+            ctx.strokeStyle = d.color;
+            ctx.lineCap = 'round';
+            ctx.lineWidth = 3.2;
+            for (let p = -2; p <= 2; p++) {
+                const sway = Math.sin(time * 1.65 + phase + p * 0.65) * 3.2;
+                const px = p * 5 + sway;
+                const py = -17 - (2 - Math.abs(p)) * 3.5;
+                ctx.globalAlpha = 0.84;
+                ctx.beginPath();
+                ctx.moveTo(p * 3, -3);
+                ctx.quadraticCurveTo(p * 4 + sway * 0.4, py * 0.55, px, py);
+                ctx.stroke();
+
+                ctx.fillStyle = d.accentColor || '#fff5f8';
+                ctx.globalAlpha = d.glow ? 0.88 : 0.75;
+                ctx.beginPath();
+                ctx.arc(px, py, 2.6, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        },
+
+        _drawReefCluster(ctx, d, time, phase, scale) {
+            const sway = Math.sin(time * 1.3 + phase) * 1.5;
+            ctx.save();
+            ctx.translate(d.x, d.y);
+            ctx.scale(scale, scale);
+
+            // Layered reef rock mound
+            ctx.fillStyle = 'rgba(18, 48, 74, 0.85)';
+            ctx.beginPath();
+            ctx.ellipse(-4, -3, 11, 5.5, 0, Math.PI, Math.PI * 2);
+            ctx.ellipse(6, -2, 8, 4.5, 0, Math.PI, Math.PI * 2);
+            ctx.fill();
+
+            // Mini coral bud & encrustation
+            ctx.strokeStyle = d.color;
+            ctx.lineWidth = 2.6;
+            ctx.lineCap = 'round';
+            ctx.globalAlpha = 0.85;
+            ctx.beginPath();
+            ctx.moveTo(-4, -6);
+            ctx.lineTo(-6 + sway, -16);
+            ctx.moveTo(-5 + sway * 0.5, -11);
+            ctx.lineTo(-1 + sway, -15);
+            ctx.stroke();
+
+            ctx.fillStyle = d.accentColor || '#ff6b8b';
+            ctx.globalAlpha = 0.85;
+            ctx.beginPath();
+            ctx.arc(6, -6, 3.2, 0, Math.PI * 2);
+            ctx.arc(10, -4, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
         },
 
         _drawFish(ctx, ambient, time, camera, viewW, viewH, theme) {

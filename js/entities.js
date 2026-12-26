@@ -234,16 +234,19 @@
                 bubbles.push(this.createAmbientBubble(worldW, worldH, false));
             }
 
-            // Pick a few decorative seabed flora spots as subtle visual bubble vents in every level
+            // Pick decorative coral & sea plant spots as subtle visual bubble vents in every level
             const seabedVents = [];
             if (decorations && decorations.length) {
-                const step = Math.max(1, Math.floor(decorations.length / 4));
-                for (let i = Math.floor(step / 2); i < decorations.length && seabedVents.length < 4; i += step) {
+                const step = Math.max(1, Math.floor(decorations.length / 6));
+                for (let i = Math.floor(step / 2); i < decorations.length && seabedVents.length < 6; i += step) {
                     const dec = decorations[i];
-                    if (dec.kind === 'coral' || dec.kind === 'kelp') {
+                    if (dec.kind === 'coral' || dec.kind === 'kelp' ||
+                        dec.kind === 'branchingCoral' || dec.kind === 'fanCoral' ||
+                        dec.kind === 'tubeCoral' || dec.kind === 'softCoral' ||
+                        dec.kind === 'tallSeaweed') {
                         seabedVents.push({
                             x: dec.x,
-                            y: dec.y - 6,
+                            y: dec.y - 8,
                             timer: 0.4 + Math.random() * 1.4
                         });
                     }

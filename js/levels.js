@@ -55,32 +55,163 @@
                 } else if (ch === 'T') {
                     treasureChest = pos;
                 }
+            }
+        }
 
-                // Auto-place swaying kelp & coral on floor tiles directly above solid walls
-                if (ch !== '#' && r + 1 < rows && grid[r + 1][c] === '#') {
-                    const seed = (r * 31 + c * 17) % 10;
-                    if (seed === 1 || seed === 5) {
+        // Helper to avoid placing tall/dense vegetation over interactive objects
+        const interactiveZones = [];
+        const addZone = (x, y, pad) => interactiveZones.push({ x, y, pad });
+        addZone(spawn.x, spawn.y, T * 0.9);
+        if (exitPortal) addZone(exitPortal.x, exitPortal.y, T * 1.1);
+        if (treasureChest) addZone(treasureChest.x, treasureChest.y, T * 1.2);
+        oxygenStations.forEach(o => addZone(o.x, o.y, T * 0.9));
+        collectibles.forEach(it => addZone(it.x, it.y, T * 0.75));
+        hazards.forEach(h => addZone(h.x, h.y, T * 0.8));
+        (cfg.extraHazards || []).forEach(h => addZone(h.x, h.y, T * 0.8));
+        (cfg.pushBlocks || []).forEach(b => addZone(b.x, b.y, T * 0.9));
+        (cfg.pressurePlates || []).forEach(p => addZone(p.x, p.y, T * 0.9));
+        (cfg.switches || []).forEach(sw => addZone(sw.x, sw.y, T * 0.9));
+        (cfg.resetPedestals || []).forEach(rp => addZone(rp.x, rp.y, T * 0.9));
+        (cfg.doors || []).forEach(d => addZone(d.x + d.w * 0.5, d.y + d.h * 0.5, Math.max(d.w, d.h) * 0.65 + 16));
+        (cfg.currents || []).forEach(cu => addZone(cu.x + cu.w * 0.5, cu.y + cu.h * 0.5, Math.max(cu.w, cu.h) * 0.5));
+
+        function isClearForFlora(wx, wy) {
+            for (let i = 0; i < interactiveZones.length; i++) {
+                const z = interactiveZones[i];
+                if (Math.abs(wx - z.x) < z.pad && Math.abs(wy - z.y) < z.pad) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        const THEME_PALETTES = {
+            shallow: {
+                corals: ['#00d4c8', '#ff6b8b', '#fb923c', '#38f2ff', '#a78bfa'],
+                plants: ['#10b981', '#2dd4bf', '#34d399', '#06b6d4'],
+                glow: false
+            },
+            coral: {
+                corals: ['#ff6b8b', '#00d4c8', '#c084fc', '#fb923c', '#38bdf8'],
+                plants: ['#2dd4bf', '#10b981', '#38f2ff', '#a78bfa'],
+                glow: false
+            },
+            temple: {
+                corals: ['#2dd4bf', '#f59e0b', '#a78bfa', '#ff6b8b', '#38bdf8'],
+                plants: ['#059669', '#10b981', '#0d9488', '#34d399'],
+                glow: false
+            },
+            abyss: {
+                corals: ['#38f2ff', '#a78bfa', '#14b8a6', '#38bdf8', '#f472b6'],
+                plants: ['#0d9488', '#14b8a6', '#0ea5e9', '#6366f1'],
+                glow: true
+            },
+            royal: {
+                corals: ['#00d4c8', '#ff6b8b', '#a78bfa', '#fb923c', '#38f2ff'],
+                plants: ['#10b981', '#2dd4bf', '#34d399', '#38bdf8'],
+                glow: true
+            }
+        };
+        const floraPal = THEME_PALETTES[cfg.theme] || THEME_PALETTES.shallow;
+
+        // Auto-place level-specific corals, swaying sea plants, and hanging vines
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const ch = grid[r][c];
+                if (ch === '#') continue;
+
+                const hash = (r * 73 + c * 37 + id * 19) % 100;
+                const hash2 = (r * 29 + c * 53 + id * 11) % 100;
+                const coralColor = floraPal.corals[(r + c * 3 + id) % floraPal.corals.length];
+                const accentColor = floraPal.corals[(r * 2 + c + id + 2) % floraPal.corals.length];
+                const plantColor = floraPal.plants[(r * 3 + c + id) % floraPal.plants.length];
+                const phase = (r * 0.73 + c * 1.17) % (Math.PI * 2);
+
+                // Floor decorations (directly above solid wall tiles)
+                if (r + 1 < rows && grid[r + 1][c] === '#') {
+                    const fx = c * T + 12 + (hash % 24);
+                    const fy = (r + 1) * T;
+                    const clear = ch === '.' && isClearForFlora(c * T + T * 0.5, r * T + T * 0.5);
+
+                    if (!clear) continue;
+
+                    if (cfg.theme === 'shallow') {
+                        // Level 1 – Sunken Entrance: Beautiful coral formations and small sea grass
+                        if (hash < 18) {
+                            decorations.push({ kind: 'seaGrass', x: fx, y: fy, height: 22 + (hash % 12), blades: 4 + (hash2 % 3), phase, color: plantColor, glow: false });
+                        } else if (hash < 34) {
+                            const coralKind = hash2 < 40 ? 'branchingCoral' : (hash2 < 75 ? 'fanCoral' : 'reefCluster');
+                            decorations.push({ kind: coralKind, x: c * T + 24, y: fy, scale: 0.85 + (hash2 % 30) / 100, phase, color: coralColor, accentColor, glow: false });
+                        } else if (hash < 44) {
+                            decorations.push({ kind: 'smallFlora', x: fx, y: fy, phase, color: plantColor, accentColor: coralColor, glow: false });
+                        } else if (hash < 50) {
+                            decorations.push({ kind: 'tallSeaweed', x: fx, y: fy, height: 34 + (hash2 % 14), phase, color: plantColor, glow: false });
+                        }
+                    } else if (cfg.theme === 'coral') {
+                        // Level 2 – Coral Maze: Dense colourful coral formations and tall sea plants
+                        if (hash < 34) {
+                            const coralKinds = ['branchingCoral', 'fanCoral', 'tubeCoral', 'softCoral', 'reefCluster'];
+                            const coralKind = coralKinds[hash2 % coralKinds.length];
+                            decorations.push({ kind: coralKind, x: c * T + 16 + (hash % 16), y: fy, scale: 0.9 + (hash2 % 32) / 100, phase, color: coralColor, accentColor, glow: false });
+                        } else if (hash < 54) {
+                            const plantKind = hash2 < 55 ? 'tallSeaweed' : (hash2 < 85 ? 'seaGrass' : 'floatingPlant');
+                            decorations.push({ kind: plantKind, x: fx, y: fy, height: 34 + (hash2 % 20), blades: 5, phase, color: plantColor, accentColor: coralColor, glow: false });
+                        } else if (hash < 64) {
+                            decorations.push({ kind: 'smallFlora', x: fx, y: fy, phase, color: plantColor, accentColor: coralColor, glow: false });
+                        }
+                    } else if (cfg.theme === 'temple') {
+                        // Level 3 – Forgotten Temple: Ancient temple vegetation with subtle seaweed and overgrown coral
+                        if (hash < 12) {
+                            decorations.push({ kind: 'pillar', x: c * T + 24, y: fy });
+                        } else if (hash < 28) {
+                            const plantKind = hash2 < 55 ? 'tallSeaweed' : 'seaGrass';
+                            decorations.push({ kind: plantKind, x: fx, y: fy, height: 30 + (hash2 % 16), blades: 4, phase, color: plantColor, glow: false });
+                        } else if (hash < 44) {
+                            const coralKind = hash2 < 50 ? 'softCoral' : (hash2 < 80 ? 'reefCluster' : 'branchingCoral');
+                            decorations.push({ kind: coralKind, x: c * T + 24, y: fy, scale: 0.85 + (hash2 % 25) / 100, phase, color: coralColor, accentColor, glow: false });
+                        } else if (hash < 52) {
+                            decorations.push({ kind: 'smallFlora', x: fx, y: fy, phase, color: plantColor, accentColor: coralColor, glow: false });
+                        }
+                    } else if (cfg.theme === 'abyss') {
+                        // Level 4 – Deep Ocean Vault: Dark deep-sea vegetation with subtle glowing details
+                        if (hash < 24) {
+                            const coralKind = hash2 < 45 ? 'tubeCoral' : (hash2 < 80 ? 'softCoral' : 'fanCoral');
+                            decorations.push({ kind: coralKind, x: c * T + 24, y: fy, scale: 0.85 + (hash2 % 25) / 100, phase, color: coralColor, accentColor, glow: true });
+                        } else if (hash < 40) {
+                            const plantKind = hash2 < 55 ? 'tallSeaweed' : 'floatingPlant';
+                            decorations.push({ kind: plantKind, x: fx, y: fy, height: 32 + (hash2 % 18), blades: 4, phase, color: plantColor, accentColor: coralColor, glow: true });
+                        } else if (hash < 50) {
+                            decorations.push({ kind: 'smallFlora', x: fx, y: fy, phase, color: plantColor, accentColor: coralColor, glow: true });
+                        }
+                    } else if (cfg.theme === 'royal') {
+                        // Level 5 – The Lost Treasure: Beautiful colourful coral formations and elegant aquatic plants
+                        if (hash < 28) {
+                            const coralKinds = ['branchingCoral', 'fanCoral', 'tubeCoral', 'softCoral', 'reefCluster'];
+                            const coralKind = coralKinds[hash2 % coralKinds.length];
+                            decorations.push({ kind: coralKind, x: c * T + 24, y: fy, scale: 0.9 + (hash2 % 28) / 100, phase, color: coralColor, accentColor, glow: true });
+                        } else if (hash < 48) {
+                            const plantKind = hash2 < 40 ? 'floatingPlant' : (hash2 < 75 ? 'tallSeaweed' : 'seaGrass');
+                            decorations.push({ kind: plantKind, x: fx, y: fy, height: 34 + (hash2 % 18), blades: 5, phase, color: plantColor, accentColor: coralColor, glow: true });
+                        } else if (hash < 58) {
+                            decorations.push({ kind: 'smallFlora', x: fx, y: fy, phase, color: plantColor, accentColor: coralColor, glow: true });
+                        }
+                    }
+                }
+
+                // Ceiling decorations: decorative underwater vines hanging from overhangs
+                if (r - 1 >= 0 && grid[r - 1][c] === '#' && (r + 1 >= rows || grid[r + 1][c] !== '#')) {
+                    const clearTop = ch === '.' && isClearForFlora(c * T + T * 0.5, r * T + T * 0.5);
+                    const vineChance = (cfg.theme === 'temple' || cfg.theme === 'royal') ? 16 : (cfg.theme === 'coral' || cfg.theme === 'abyss' ? 12 : 7);
+                    if (clearTop && hash < vineChance) {
                         decorations.push({
-                            kind: 'kelp',
-                            x: c * T + 12 + (seed * 3),
-                            y: (r + 1) * T,
-                            height: 28 + (seed * 4),
-                            phase: (r + c) * 0.7,
-                            color: cfg.theme === 'abyss' ? '#14b8a6' : '#10b981'
-                        });
-                    } else if (seed === 3 || seed === 7) {
-                        decorations.push({
-                            kind: 'coral',
-                            x: c * T + 24,
-                            y: (r + 1) * T,
-                            phase: (r * 2 + c) * 0.5,
-                            color: cfg.theme === 'coral' ? '#ff6b8b' : (cfg.theme === 'temple' ? '#f59e0b' : '#38f2ff')
-                        });
-                    } else if (cfg.theme === 'temple' && seed === 8) {
-                        decorations.push({
-                            kind: 'pillar',
-                            x: c * T + 24,
-                            y: (r + 1) * T
+                            kind: 'vine',
+                            x: c * T + 14 + (hash2 % 20),
+                            y: r * T,
+                            height: 22 + (hash2 % 18),
+                            phase,
+                            color: plantColor,
+                            accentColor: coralColor,
+                            glow: floraPal.glow
                         });
                     }
                 }
