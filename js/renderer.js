@@ -89,8 +89,8 @@
             // 6. Sea plants & corals (decorative swaying flora)
             this._drawDecorations(ctx, decorations, time, camera, viewW, viewH);
 
-            // 7. Ambient swimming fish
-            this._drawFish(ctx, ambient.fish, time);
+            // 7. Decorative underwater wildlife (depth-layered behind gameplay objects)
+            this._drawFish(ctx, ambient, time, camera, viewW, viewH, level.theme);
 
             // 8. Pressure plates, reset pedestals & ancient mechanism altar
             this._drawMechanisms(ctx, state, time);
@@ -393,37 +393,344 @@
             }
         },
 
-        _drawFish(ctx, fishList, time) {
+        _drawFish(ctx, ambient, time, camera, viewW, viewH, theme) {
+            if (!ambient) return;
+            const fishList = ambient.fish || [];
+            const creatures = ambient.creatures || [];
+            const pad = 72;
+            const minX = camera ? camera.x - pad : -9999;
+            const maxX = camera ? camera.x + viewW + pad : 99999;
+            const minY = camera ? camera.y - pad : -9999;
+            const maxY = camera ? camera.y + viewH + pad : 99999;
+
+            // Larger gentle background creatures (jellyfish, turtles, manta rays)
+            for (let i = 0; i < creatures.length; i++) {
+                const c = creatures[i];
+                if (c.x < minX || c.x > maxX || c.y < minY || c.y > maxY) continue;
+                if (c.kind === 'jelly') {
+                    this._drawPeacefulJelly(ctx, c, time, theme);
+                } else if (c.kind === 'turtle') {
+                    this._drawSeaTurtle(ctx, c, time);
+                } else if (c.kind === 'manta') {
+                    this._drawMantaRay(ctx, c, time);
+                }
+            }
+
+            // Tropical, blue/yellow reef, schooling, and deep-sea fish
             for (let i = 0; i < fishList.length; i++) {
                 const f = fishList[i];
-                const dir = f.vx >= 0 ? 1 : -1;
-                const tailWag = Math.sin(time * 8 + f.phase) * 3;
-                ctx.save();
-                ctx.translate(f.x, f.y);
-                ctx.scale(dir, 1);
-                ctx.globalAlpha = 0.72;
-                ctx.fillStyle = f.color;
+                if (f.x < minX || f.x > maxX || f.y < minY || f.y > maxY) continue;
+                this._drawSingleFish(ctx, f, time, theme);
+            }
+        },
 
-                // Body
+        _drawSingleFish(ctx, f, time, theme) {
+            const blend = f.facingBlend !== undefined ? f.facingBlend : (f.vx >= 0 ? 1 : -1);
+            const sx = Math.abs(blend) < 0.18 ? (blend >= 0 ? 0.18 : -0.18) : blend;
+            const s = f.size;
+            const wag = Math.sin(time * (f.wagSpeed || 8) + f.phase);
+            const tailWag = wag * s * 0.28;
+            const finFlap = Math.cos(time * (f.wagSpeed || 8) * 0.9 + f.phase) * s * 0.16;
+            const depth = f.depth !== undefined ? f.depth : 0.85;
+            const baseAlpha = theme === 'abyss'
+                ? (f.kind === 'deepfish' ? 0.62 : 0.45)
+                : (f.kind === 'school' ? 0.58 : 0.68);
+
+            ctx.save();
+            ctx.translate(f.x, f.y);
+            ctx.scale(sx, 1);
+            ctx.rotate(f.pitch || 0);
+            ctx.globalAlpha = baseAlpha * (0.62 + depth * 0.38);
+
+            if (f.kind === 'deepfish') {
+                // Soft bioluminescent outer glow (layered low-alpha circle, no shadowBlur)
+                ctx.fillStyle = f.accentColor;
+                ctx.globalAlpha = 0.12 * depth;
                 ctx.beginPath();
-                ctx.ellipse(0, 0, f.size, f.size * 0.52, 0, 0, Math.PI * 2);
+                ctx.arc(0, 0, s * 1.45, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = baseAlpha * (0.65 + depth * 0.35);
+
+                // Slender deep-sea body
+                ctx.fillStyle = f.color;
+                ctx.beginPath();
+                ctx.ellipse(0, 0, s, s * 0.42, 0, 0, Math.PI * 2);
                 ctx.fill();
 
-                // Tail
+                // Delicate glowing tail
+                ctx.fillStyle = f.finColor;
+                ctx.globalAlpha *= 0.65;
                 ctx.beginPath();
-                ctx.moveTo(-f.size * 0.85, 0);
-                ctx.lineTo(-f.size * 1.45, -f.size * 0.45 + tailWag);
-                ctx.lineTo(-f.size * 1.45, f.size * 0.45 + tailWag);
+                ctx.moveTo(-s * 0.85, 0);
+                ctx.lineTo(-s * 1.55, -s * 0.4 + tailWag);
+                ctx.lineTo(-s * 1.32, tailWag * 0.35);
+                ctx.lineTo(-s * 1.55, s * 0.4 + tailWag);
                 ctx.closePath();
                 ctx.fill();
 
-                // Eye
+                // Tiny bioluminescent spots + delicate lure filament
+                ctx.globalAlpha = 0.78 * depth;
+                ctx.fillStyle = f.accentColor;
+                ctx.beginPath();
+                ctx.arc(-s * 0.3, s * 0.06, Math.max(0.9, s * 0.1), 0, Math.PI * 2);
+                ctx.arc(s * 0.08, s * 0.08, Math.max(0.9, s * 0.09), 0, Math.PI * 2);
+                ctx.arc(s * 0.45, -s * 0.08, Math.max(1.1, s * 0.12), 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.strokeStyle = f.accentColor;
+                ctx.lineWidth = 0.8;
+                ctx.beginPath();
+                ctx.moveTo(s * 0.7, -s * 0.25);
+                ctx.quadraticCurveTo(s * 1.05, -s * 0.62, s * 1.28, -s * 0.3 + wag * 1.2);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.arc(s * 1.28, -s * 0.3 + wag * 1.2, Math.max(1.3, s * 0.14), 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                // Forked animated tail
+                ctx.fillStyle = f.kind === 'reef' ? f.accentColor : f.finColor;
+                ctx.beginPath();
+                ctx.moveTo(-s * 0.78, 0);
+                ctx.lineTo(-s * 1.48, -s * 0.48 + tailWag);
+                ctx.lineTo(-s * 1.22, tailWag * 0.3);
+                ctx.lineTo(-s * 1.48, s * 0.48 + tailWag);
+                ctx.closePath();
+                ctx.fill();
+
+                // Dorsal fin (subtle flutter)
+                ctx.fillStyle = f.finColor;
+                ctx.globalAlpha *= 0.85;
+                ctx.beginPath();
+                ctx.moveTo(-s * 0.35, -s * 0.38);
+                ctx.quadraticCurveTo(s * 0.05, -s * 0.78 + finFlap * 0.5, s * 0.38, -s * 0.34);
+                ctx.closePath();
+                ctx.fill();
+                ctx.globalAlpha = baseAlpha * (0.62 + depth * 0.38);
+
+                // Smooth curved body
+                ctx.fillStyle = f.color;
+                ctx.beginPath();
+                ctx.ellipse(0, 0, s, s * (f.kind === 'reef' ? 0.58 : (f.kind === 'school' ? 0.42 : 0.52)), 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Species stripe / accent markings
+                if (f.kind === 'reef') {
+                    // Blue & yellow reef fish dorsal/belly stripe
+                    ctx.fillStyle = f.accentColor;
+                    ctx.beginPath();
+                    ctx.ellipse(s * 0.08, -s * 0.24, s * 0.56, s * 0.14, -0.08, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = 'rgba(224, 242, 254, 0.45)';
+                    ctx.fillRect(-s * 0.06, -s * 0.2, s * 0.12, s * 0.5);
+                } else if (f.kind === 'tropical') {
+                    ctx.fillStyle = f.accentColor;
+                    ctx.globalAlpha *= 0.65;
+                    ctx.beginPath();
+                    ctx.roundRect(-s * 0.18, -s * 0.42, s * 0.18, s * 0.84, 2);
+                    ctx.roundRect(-s * 0.52, -s * 0.34, s * 0.14, s * 0.68, 2);
+                    ctx.fill();
+                    ctx.globalAlpha = baseAlpha * (0.62 + depth * 0.38);
+                }
+
+                // Small fluttering pectoral fin
+                ctx.fillStyle = f.finColor;
+                ctx.globalAlpha *= 0.72;
+                ctx.beginPath();
+                ctx.ellipse(s * 0.12, s * 0.18 + finFlap * 0.4, s * 0.26, s * 0.13, 0.45 + wag * 0.2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = baseAlpha * (0.62 + depth * 0.38);
+
+                // Crisp eye + tiny highlight
                 ctx.fillStyle = '#020c1b';
                 ctx.beginPath();
-                ctx.arc(f.size * 0.45, -f.size * 0.1, 1.5, 0, Math.PI * 2);
+                ctx.arc(s * 0.5, -s * 0.1, Math.max(1.0, s * 0.14), 0, Math.PI * 2);
                 ctx.fill();
-                ctx.restore();
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+                ctx.beginPath();
+                ctx.arc(s * 0.53, -s * 0.13, Math.max(0.45, s * 0.05), 0, Math.PI * 2);
+                ctx.fill();
             }
+            ctx.restore();
+        },
+
+        _drawPeacefulJelly(ctx, c, time, theme) {
+            const s = c.size;
+            const pulse = Math.sin(time * (c.pulseSpeed || 2) + c.phase);
+            const squishX = 1 + pulse * 0.12;
+            const squishY = 1 - pulse * 0.14;
+            const alphaBase = theme === 'abyss' ? 0.54 : 0.42;
+
+            ctx.save();
+            ctx.translate(c.x, c.y);
+            ctx.rotate(c.pitch || 0);
+
+            // Soft tranquil outer glow (distinct cool cyan/aqua/indigo vs dangerous hot-pink hazards)
+            ctx.globalAlpha = alphaBase * 0.32;
+            ctx.fillStyle = `rgb(${c.glowRgb})`;
+            ctx.beginPath();
+            ctx.arc(0, -s * 0.1, s * 1.6, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Delicate wispy trailing tentacles
+            ctx.globalAlpha = alphaBase * 0.72;
+            ctx.strokeStyle = c.color;
+            ctx.lineWidth = 1.25;
+            ctx.lineCap = 'round';
+            for (let t = -2; t <= 2; t++) {
+                const sway = Math.sin(time * 2.8 + c.phase + t * 0.9) * (s * 0.28);
+                const len = s * (1.25 + (2 - Math.abs(t)) * 0.22);
+                ctx.beginPath();
+                ctx.moveTo(t * s * 0.26 * squishX, s * 0.08);
+                ctx.quadraticCurveTo(t * s * 0.22 + sway, len * 0.55, t * s * 0.18 - sway * 0.5, len);
+                ctx.stroke();
+            }
+
+            // Translucent moon-jelly bell dome
+            ctx.globalAlpha = alphaBase * 0.78;
+            ctx.fillStyle = c.color;
+            ctx.strokeStyle = c.accentColor;
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, s * squishX, s * 0.72 * squishY, 0, Math.PI, 0, false);
+            ctx.quadraticCurveTo(s * 0.5 * squishX, s * 0.18, 0, s * 0.08);
+            ctx.quadraticCurveTo(-s * 0.5 * squishX, s * 0.18, -s * squishX, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Soft inner bioluminescent highlight crescent
+            ctx.globalAlpha = alphaBase * 0.65;
+            ctx.fillStyle = c.accentColor;
+            ctx.beginPath();
+            ctx.ellipse(-s * 0.22, -s * 0.26 * squishY, s * 0.34, s * 0.14, -0.35, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        },
+
+        _drawSeaTurtle(ctx, c, time) {
+            const blend = c.facingBlend !== undefined ? c.facingBlend : 1;
+            const sx = Math.abs(blend) < 0.2 ? (blend >= 0 ? 0.2 : -0.2) : blend;
+            const s = c.size;
+            const stroke = Math.sin(time * 2.4 + c.phase);
+            const alphaBase = 0.58 * (0.68 + (c.depth || 0.75) * 0.32);
+
+            ctx.save();
+            ctx.translate(c.x, c.y);
+            ctx.scale(sx, 1);
+            ctx.rotate(c.pitch || 0);
+            ctx.globalAlpha = alphaBase;
+
+            // Back flipper (depth shaded)
+            ctx.fillStyle = '#0d4f49';
+            ctx.beginPath();
+            ctx.ellipse(-s * 0.68, s * 0.26 - stroke * 2.2, s * 0.3, s * 0.13, 0.35 + stroke * 0.22, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Gentle extended head
+            ctx.fillStyle = c.accentColor;
+            ctx.beginPath();
+            ctx.ellipse(s * 0.92, -s * 0.02 + stroke * 0.6, s * 0.26, s * 0.16, -0.1, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#020c1b';
+            ctx.beginPath();
+            ctx.arc(s * 1.0, -s * 0.06 + stroke * 0.6, 1.3, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Patterned domed shell (carapace)
+            ctx.fillStyle = c.color;
+            ctx.strokeStyle = c.accentColor;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.ellipse(0, -s * 0.04, s * 0.82, s * 0.48, 0, Math.PI * 1.02, -0.02, false);
+            ctx.quadraticCurveTo(s * 0.2, s * 0.22, -s * 0.82, s * 0.08);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Subtle shell ridges
+            ctx.strokeStyle = 'rgba(204, 251, 241, 0.42)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(-s * 0.4, -s * 0.34);
+            ctx.lineTo(-s * 0.32, s * 0.05);
+            ctx.moveTo(0, -s * 0.48);
+            ctx.lineTo(0, s * 0.08);
+            ctx.moveTo(s * 0.4, -s * 0.36);
+            ctx.lineTo(s * 0.34, s * 0.06);
+            ctx.stroke();
+
+            // Smoothly gliding front flipper
+            ctx.fillStyle = c.accentColor;
+            ctx.beginPath();
+            ctx.ellipse(s * 0.22, s * 0.22 + stroke * 3.8, s * 0.44, s * 0.15, 0.38 + stroke * 0.38, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        },
+
+        _drawMantaRay(ctx, c, time) {
+            const blend = c.facingBlend !== undefined ? c.facingBlend : 1;
+            const sx = Math.abs(blend) < 0.2 ? (blend >= 0 ? 0.2 : -0.2) : blend;
+            const s = c.size;
+            const flap = Math.sin(time * (c.pulseSpeed || 1.75) + c.phase);
+            const alphaBase = 0.56 * (0.65 + (c.depth || 0.78) * 0.35);
+
+            ctx.save();
+            ctx.translate(c.x, c.y);
+            ctx.scale(sx, 1);
+            ctx.rotate(c.pitch || 0);
+
+            // Very soft aquatic aura under ray
+            ctx.globalAlpha = alphaBase * 0.18;
+            ctx.fillStyle = `rgb(${c.glowRgb})`;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, s * 1.15, s * 0.52, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.globalAlpha = alphaBase;
+            // Long slender gliding whip tail
+            ctx.strokeStyle = c.accentColor;
+            ctx.lineWidth = 1.6;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-s * 0.72, 0);
+            ctx.quadraticCurveTo(-s * 1.3, flap * s * 0.16, -s * 1.85, -flap * s * 0.2);
+            ctx.stroke();
+
+            // Upper undulating wing (far side)
+            ctx.fillStyle = c.color;
+            ctx.beginPath();
+            ctx.moveTo(s * 0.62, -s * 0.06);
+            ctx.quadraticCurveTo(-s * 0.05, -s * (0.95 + flap * 0.28), -s * 0.58, -s * (0.28 + flap * 0.12));
+            ctx.lineTo(-s * 0.78, 0);
+            ctx.closePath();
+            ctx.fill();
+
+            // Lower sweeping wing + pale cyan belly rim
+            ctx.fillStyle = '#0f2544';
+            ctx.strokeStyle = c.accentColor;
+            ctx.lineWidth = 1.3;
+            ctx.beginPath();
+            ctx.moveTo(s * 0.68, 0);
+            ctx.quadraticCurveTo(s * 0.04, s * (0.86 - flap * 0.28), -s * 0.52, s * (0.26 - flap * 0.1));
+            ctx.lineTo(-s * 0.76, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Streamlined head & subtle cephalic fins
+            ctx.fillStyle = c.color;
+            ctx.beginPath();
+            ctx.ellipse(s * 0.36, 0, s * 0.42, s * 0.2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = c.accentColor;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(s * 0.62, -s * 0.1);
+            ctx.lineTo(s * 0.92, -s * 0.16);
+            ctx.moveTo(s * 0.62, s * 0.1);
+            ctx.lineTo(s * 0.92, s * 0.15);
+            ctx.stroke();
+            ctx.restore();
         },
 
         _drawMechanisms(ctx, state, time) {

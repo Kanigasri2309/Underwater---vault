@@ -304,21 +304,337 @@
             }
 
             const fish = [];
-            const fishCount = theme === 'abyss' ? 10 : 18;
-            const fishPalette = theme === 'abyss'
-                ? ['#38f2ff', '#a78bfa', '#2dd4bf']
-                : ['#38f2ff', '#ffd166', '#ff7aa2', '#5eead4', '#fb923c'];
-            for (let i = 0; i < fishCount; i++) {
+            const schools = [];
+            const creatures = [];
+            const safeW = Math.max(240, worldW - 140);
+            const safeH = Math.max(160, worldH - 180);
+            const randX = (pad = 70) => pad + Math.random() * Math.max(80, worldW - pad * 2);
+            const randY = (pad = 84) => pad + Math.random() * Math.max(80, worldH - pad * 2);
+
+            const makeFish = (opts) => {
+                const dir = opts.dir !== undefined ? opts.dir : (Math.random() < 0.5 ? 1 : -1);
+                const depth = opts.depth !== undefined ? opts.depth : (0.68 + Math.random() * 0.32);
+                const speed = opts.speed * (0.78 + depth * 0.28);
+                const y = opts.y !== undefined ? opts.y : randY();
+                return {
+                    kind: opts.kind, // 'tropical' | 'reef' | 'school' | 'deepfish'
+                    x: opts.x !== undefined ? opts.x : randX(),
+                    y,
+                    baseY: y,
+                    vx: dir * speed,
+                    vy: 0,
+                    baseSpeed: speed,
+                    size: opts.size * (0.82 + depth * 0.22),
+                    color: opts.color,
+                    accentColor: opts.accentColor || '#e0f7ff',
+                    finColor: opts.finColor || opts.accentColor || opts.color,
+                    phase: Math.random() * Math.PI * 2,
+                    wagSpeed: opts.wagSpeed || (7 + Math.random() * 3.5),
+                    bobAmp: opts.bobAmp !== undefined ? opts.bobAmp : (6 + Math.random() * 10),
+                    bobFreq: opts.bobFreq || (0.8 + Math.random() * 0.65),
+                    depth,
+                    facing: dir,
+                    facingBlend: dir,
+                    pitch: 0,
+                    dartBoost: 1,
+                    turnCooldown: 5 + Math.random() * 9,
+                    schoolId: opts.schoolId !== undefined ? opts.schoolId : -1,
+                    offsetX: opts.offsetX || 0,
+                    offsetY: opts.offsetY || 0
+                };
+            };
+
+            const addSchool = (count, palette, sizeRange, speedRange, yRatio, depth) => {
+                const id = schools.length;
                 const dir = Math.random() < 0.5 ? 1 : -1;
-                fish.push({
-                    x: Math.random() * worldW,
-                    y: 70 + Math.random() * (worldH - 140),
-                    vx: dir * (22 + Math.random() * 34),
-                    size: 7 + Math.random() * 8,
-                    color: fishPalette[i % fishPalette.length],
-                    phase: Math.random() * Math.PI * 2
+                const baseY = 95 + safeH * (yRatio !== undefined ? yRatio : (0.2 + Math.random() * 0.6));
+                const speed = speedRange[0] + Math.random() * (speedRange[1] - speedRange[0]);
+                schools.push({
+                    id,
+                    x: randX(110),
+                    y: baseY,
+                    baseY,
+                    vx: dir * speed,
+                    speed,
+                    facing: dir,
+                    bobAmp: 18 + Math.random() * 16,
+                    bobFreq: 0.45 + Math.random() * 0.25,
+                    phase: Math.random() * Math.PI * 2,
+                    turnCooldown: 7 + Math.random() * 8
+                });
+                const offsets = [
+                    [0, 0], [-18, -11], [-19, 12], [-36, -6], [-38, 10], [-52, 2]
+                ];
+                for (let i = 0; i < count; i++) {
+                    const off = offsets[i % offsets.length];
+                    const pal = palette[i % palette.length];
+                    fish.push(makeFish({
+                        kind: 'school',
+                        schoolId: id,
+                        offsetX: off[0] + (Math.random() - 0.5) * 6,
+                        offsetY: off[1] + (Math.random() - 0.5) * 5,
+                        x: schools[id].x + off[0] * dir,
+                        y: baseY + off[1],
+                        dir,
+                        speed,
+                        size: sizeRange[0] + Math.random() * (sizeRange[1] - sizeRange[0]),
+                        color: pal[0],
+                        accentColor: pal[1],
+                        finColor: pal[2],
+                        wagSpeed: 10.5 + Math.random() * 2.5,
+                        bobAmp: 3 + Math.random() * 3,
+                        bobFreq: 1.9 + Math.random() * 0.6,
+                        depth
+                    }));
+                }
+            };
+
+            const addCreature = (opts) => {
+                const dir = opts.dir !== undefined ? opts.dir : (Math.random() < 0.5 ? 1 : -1);
+                const y = opts.y !== undefined ? opts.y : randY(110);
+                creatures.push({
+                    kind: opts.kind, // 'jelly' | 'turtle' | 'manta'
+                    x: opts.x !== undefined ? opts.x : randX(110),
+                    y,
+                    baseY: y,
+                    minX: opts.minX !== undefined ? opts.minX : 85,
+                    maxX: opts.maxX !== undefined ? opts.maxX : Math.max(160, worldW - 85),
+                    vx: dir * (opts.speed || 16),
+                    vy: 0,
+                    baseSpeed: opts.speed || 16,
+                    size: opts.size || 20,
+                    color: opts.color,
+                    accentColor: opts.accentColor,
+                    glowRgb: opts.glowRgb || '103, 232, 249',
+                    phase: Math.random() * Math.PI * 2,
+                    bobAmp: opts.bobAmp || 22,
+                    bobFreq: opts.bobFreq || 0.75,
+                    pulseSpeed: opts.pulseSpeed || 2.2,
+                    depth: opts.depth !== undefined ? opts.depth : 0.72,
+                    facing: dir,
+                    facingBlend: dir,
+                    pitch: 0
+                });
+            };
+
+            if (theme === 'shallow') {
+                // Level 1 – Sunken Entrance: Small tropical fish, blue & yellow reef fish, 1 school, 1 peaceful sea turtle
+                const tropColors = [
+                    ['#fb923c', '#fef3c7', '#fdba74'],
+                    ['#2dd4bf', '#ccfbf1', '#5eead4'],
+                    ['#38bdf8', '#e0f2fe', '#7dd3fc'],
+                    ['#f472b6', '#fce7f3', '#f9a8d4']
+                ];
+                const reefColors = [
+                    ['#2563eb', '#facc15', '#fde047'],
+                    ['#0284c7', '#ffd166', '#fef08a']
+                ];
+                for (let i = 0; i < 6; i++) {
+                    const p = tropColors[i % tropColors.length];
+                    fish.push(makeFish({
+                        kind: 'tropical',
+                        speed: 24 + Math.random() * 18,
+                        size: 9 + Math.random() * 4.5,
+                        color: p[0], accentColor: p[1], finColor: p[2]
+                    }));
+                }
+                for (let i = 0; i < 5; i++) {
+                    const p = reefColors[i % reefColors.length];
+                    fish.push(makeFish({
+                        kind: 'reef',
+                        speed: 26 + Math.random() * 16,
+                        size: 10 + Math.random() * 3.5,
+                        color: p[0], accentColor: p[1], finColor: p[2]
+                    }));
+                }
+                addSchool(5, [['#67e8f9', '#e0f7ff', '#a5f3fc'], ['#5eead4', '#f0fdfa', '#99f6e4']], [5.5, 7], [36, 46], 0.42, 0.72);
+                addCreature({
+                    kind: 'turtle',
+                    size: 20,
+                    speed: 17,
+                    color: '#0f766e',
+                    accentColor: '#5eead4',
+                    bobAmp: 16,
+                    bobFreq: 0.42,
+                    y: 120 + safeH * 0.56,
+                    depth: 0.78
+                });
+            } else if (theme === 'coral') {
+                // Level 2 – Coral Maze: Colorful fish groups & small reef creatures
+                addSchool(5, [['#38f2ff', '#e0ffff', '#7ef9ff'], ['#22d3ee', '#cffafe', '#67e8f9']], [5.5, 7], [38, 48], 0.28, 0.72);
+                addSchool(5, [['#fbbf24', '#fef9c3', '#fde68a'], ['#fb923c', '#ffedd5', '#fdba74']], [5.2, 6.8], [34, 44], 0.68, 0.68);
+                const reefPal = [
+                    ['#2563eb', '#ffd166', '#fde047'],
+                    ['#0ea5e9', '#fde047', '#fef08a'],
+                    ['#fb7185', '#ffe4e6', '#fda4af'],
+                    ['#14b8a6', '#ccfbf1', '#5eead4']
+                ];
+                for (let i = 0; i < 8; i++) {
+                    const p = reefPal[i % reefPal.length];
+                    fish.push(makeFish({
+                        kind: i % 2 === 0 ? 'reef' : 'tropical',
+                        speed: 24 + Math.random() * 18,
+                        size: 8.5 + Math.random() * 4,
+                        color: p[0], accentColor: p[1], finColor: p[2]
+                    }));
+                }
+                addCreature({
+                    kind: 'turtle',
+                    size: 18,
+                    speed: 15,
+                    color: '#115e59',
+                    accentColor: '#99f6e4',
+                    bobAmp: 14,
+                    bobFreq: 0.38,
+                    y: 110 + safeH * 0.45,
+                    depth: 0.7
+                });
+            } else if (theme === 'temple') {
+                // Level 3 – Forgotten Temple: Subtle temple fish & occasional floating peaceful moon jellyfish
+                const templePal = [
+                    ['#38bdf8', '#bae6fd', '#7dd3fc'],
+                    ['#2dd4bf', '#fef3c7', '#5eead4'],
+                    ['#d4a373', '#fef3c7', '#fde68a']
+                ];
+                for (let i = 0; i < 6; i++) {
+                    const p = templePal[i % templePal.length];
+                    fish.push(makeFish({
+                        kind: 'tropical',
+                        speed: 18 + Math.random() * 12,
+                        size: 8.5 + Math.random() * 3.5,
+                        color: p[0], accentColor: p[1], finColor: p[2],
+                        depth: 0.62 + Math.random() * 0.28
+                    }));
+                }
+                addSchool(4, [['#7dd3fc', '#f0f9ff', '#bae6fd']], [5.2, 6.5], [30, 38], 0.35, 0.64);
+                for (let i = 0; i < 3; i++) {
+                    addCreature({
+                        kind: 'jelly',
+                        x: (worldW / 4) * (i + 1) + (Math.random() - 0.5) * 80,
+                        y: 140 + (i % 2) * (safeH * 0.42),
+                        size: 11 + Math.random() * 3.5,
+                        speed: 4 + Math.random() * 3.5,
+                        color: i % 2 === 0 ? '#67e8f9' : '#93c5fd',
+                        accentColor: '#e0f2fe',
+                        glowRgb: i % 2 === 0 ? '103, 232, 249' : '147, 197, 253',
+                        bobAmp: 22 + Math.random() * 12,
+                        bobFreq: 0.65 + Math.random() * 0.3,
+                        pulseSpeed: 1.9 + Math.random() * 0.6,
+                        depth: 0.62 + (i % 2) * 0.14
+                    });
+                }
+            } else if (theme === 'abyss') {
+                // Level 4 – Deep Ocean Vault: Rare deep-sea bioluminescent fish & softly glowing peaceful jellyfish
+                const deepPal = [
+                    ['#164e63', '#38f2ff', '#22d3ee'],
+                    ['#1e3a5f', '#5eead4', '#2dd4bf'],
+                    ['#312e81', '#a5b4fc', '#818cf8']
+                ];
+                for (let i = 0; i < 7; i++) {
+                    const p = deepPal[i % deepPal.length];
+                    fish.push(makeFish({
+                        kind: 'deepfish',
+                        speed: 17 + Math.random() * 14,
+                        size: 9 + Math.random() * 4.5,
+                        color: p[0], accentColor: p[1], finColor: p[2],
+                        bobAmp: 10 + Math.random() * 10,
+                        depth: 0.68 + Math.random() * 0.28
+                    }));
+                }
+                for (let i = 0; i < 4; i++) {
+                    addCreature({
+                        kind: 'jelly',
+                        x: (worldW / 5) * (i + 1) + (Math.random() - 0.5) * 90,
+                        y: 120 + (i % 3) * (safeH * 0.32),
+                        size: 11.5 + Math.random() * 4,
+                        speed: 3.5 + Math.random() * 3.5,
+                        color: i % 2 === 0 ? '#22d3ee' : '#818cf8',
+                        accentColor: '#cffafe',
+                        glowRgb: i % 2 === 0 ? '56, 242, 255' : '165, 180, 252',
+                        bobAmp: 26 + Math.random() * 14,
+                        bobFreq: 0.58 + Math.random() * 0.3,
+                        pulseSpeed: 1.7 + Math.random() * 0.55,
+                        depth: 0.7 + (i % 2) * 0.16
+                    });
+                }
+            } else {
+                // Level 5 – The Lost Treasure: Tropical fish, blue/yellow reef fish, graceful school, sea turtle & elegant manta rays
+                const royalTrop = [
+                    ['#38f2ff', '#fef08a', '#7ef9ff'],
+                    ['#fb923c', '#fef3c7', '#fdba74'],
+                    ['#f472b6', '#fce7f3', '#f9a8d4'],
+                    ['#2dd4bf', '#ccfbf1', '#5eead4']
+                ];
+                const royalReef = [
+                    ['#2563eb', '#ffd166', '#fde047'],
+                    ['#0284c7', '#facc15', '#fef08a']
+                ];
+                for (let i = 0; i < 7; i++) {
+                    const p = royalTrop[i % royalTrop.length];
+                    fish.push(makeFish({
+                        kind: 'tropical',
+                        speed: 25 + Math.random() * 18,
+                        size: 9.5 + Math.random() * 4.5,
+                        color: p[0], accentColor: p[1], finColor: p[2]
+                    }));
+                }
+                for (let i = 0; i < 4; i++) {
+                    const p = royalReef[i % royalReef.length];
+                    fish.push(makeFish({
+                        kind: 'reef',
+                        speed: 27 + Math.random() * 16,
+                        size: 10.5 + Math.random() * 3.5,
+                        color: p[0], accentColor: p[1], finColor: p[2]
+                    }));
+                }
+                addSchool(5, [['#5eead4', '#fef9c3', '#99f6e4'], ['#38f2ff', '#e0ffff', '#7ef9ff']], [5.6, 7.2], [38, 48], 0.34, 0.74);
+                // 2 elegant gliding manta rays in open royal chamber lanes
+                addCreature({
+                    kind: 'manta',
+                    x: worldW * 0.35,
+                    y: worldH * 0.68,
+                    size: 28,
+                    speed: 28,
+                    dir: 1,
+                    color: '#1e3a5f',
+                    accentColor: '#7ef9ff',
+                    glowRgb: '56, 242, 255',
+                    bobAmp: 26,
+                    bobFreq: 0.42,
+                    pulseSpeed: 1.8,
+                    depth: 0.8
+                });
+                addCreature({
+                    kind: 'manta',
+                    x: worldW * 0.68,
+                    y: worldH * 0.32,
+                    size: 24,
+                    speed: 24,
+                    dir: -1,
+                    color: '#172554',
+                    accentColor: '#5eead4',
+                    glowRgb: '94, 234, 212',
+                    bobAmp: 22,
+                    bobFreq: 0.36,
+                    pulseSpeed: 1.65,
+                    depth: 0.66
+                });
+                addCreature({
+                    kind: 'turtle',
+                    size: 19,
+                    speed: 16,
+                    color: '#0f766e',
+                    accentColor: '#fde68a',
+                    bobAmp: 15,
+                    bobFreq: 0.4,
+                    y: worldH * 0.56,
+                    depth: 0.68
                 });
             }
+
+            // Hard safety cap for performance across ordinary laptops
+            if (fish.length > 32) fish.length = 32;
+            if (creatures.length > 10) creatures.length = 10;
 
             const lightRays = [];
             const rayCount = theme === 'abyss' ? 4 : 6;
@@ -340,6 +656,8 @@
                 motes,
                 deepGlows,
                 fish,
+                schools,
+                creatures,
                 lightRays
             };
         }

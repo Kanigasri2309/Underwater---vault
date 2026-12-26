@@ -932,14 +932,114 @@
                 }
             }
 
+            // Decorative fish schools (coordinated group leaders)
+            const schools = s.ambient.schools;
+            if (schools) {
+                for (let i = 0; i < schools.length; i++) {
+                    const sc = schools[i];
+                    sc.turnCooldown -= dt;
+                    if (sc.x < 95) {
+                        sc.facing = 1;
+                        sc.turnCooldown = 6 + Math.random() * 6;
+                    } else if (sc.x > worldW - 95) {
+                        sc.facing = -1;
+                        sc.turnCooldown = 6 + Math.random() * 6;
+                    } else if (sc.turnCooldown <= 0) {
+                        sc.facing = -sc.facing;
+                        sc.turnCooldown = 8 + Math.random() * 8;
+                    }
+                    const targetVx = sc.facing * sc.speed;
+                    sc.vx += (targetVx - sc.vx) * Math.min(1, dt * 1.8);
+                    sc.x += sc.vx * dt;
+                    sc.y = Math.max(78, Math.min(worldH - 78, sc.baseY + Math.sin(s.time * sc.bobFreq + sc.phase) * sc.bobAmp));
+                }
+            }
+
+            // Decorative fish (independent tropical/reef/deepfish + coordinated school members)
+            const diverX = s.diver.x;
+            const diverY = s.diver.y;
             for (let i = 0; i < fish.length; i++) {
                 const f = fish[i];
-                // Gently dart away if diver comes close
-                const dist = Math.hypot(f.x - s.diver.x, f.y - s.diver.y);
-                const mult = dist < 90 ? 2.1 : 1;
-                f.x += f.vx * mult * dt;
-                if (f.x < 30) f.vx = Math.abs(f.vx);
-                if (f.x > worldW - 30) f.vx = -Math.abs(f.vx);
+                const dist = Math.hypot(f.x - diverX, f.y - diverY);
+                const nearDiver = dist < 85;
+                const prevY = f.y;
+
+                if (f.kind === 'school' && schools && f.schoolId >= 0 && schools[f.schoolId]) {
+                    const sc = schools[f.schoolId];
+                    const tx = sc.x + f.offsetX * sc.facing;
+                    const ty = sc.y + f.offsetY + Math.sin(s.time * f.bobFreq + f.phase) * f.bobAmp;
+                    const dx = tx - f.x;
+                    const dy = ty - f.y;
+                    f.vx += (sc.vx + dx * 2.2 - f.vx) * Math.min(1, dt * 4.0);
+                    f.x += f.vx * dt;
+                    f.y += dy * Math.min(1, dt * 3.6);
+                    if (nearDiver) {
+                        const push = (85 - dist) * 0.45;
+                        const ang = Math.atan2(f.y - diverY, f.x - diverX);
+                        f.x += Math.cos(ang) * push * dt;
+                        f.y += Math.sin(ang) * push * dt;
+                    }
+                    f.facing = sc.facing;
+                } else {
+                    // Independent tropical, blue/yellow reef, and deep-sea fish
+                    f.turnCooldown -= dt;
+                    if (f.x < 56) {
+                        f.facing = 1;
+                        f.turnCooldown = 4 + Math.random() * 6;
+                    } else if (f.x > worldW - 56) {
+                        f.facing = -1;
+                        f.turnCooldown = 4 + Math.random() * 6;
+                    } else if (f.turnCooldown <= 0) {
+                        f.facing = -f.facing;
+                        f.turnCooldown = 6 + Math.random() * 10;
+                    }
+                    const targetBoost = nearDiver ? 1.85 : 1.0;
+                    f.dartBoost += (targetBoost - f.dartBoost) * Math.min(1, dt * 4.5);
+                    const targetVx = f.facing * f.baseSpeed * f.dartBoost;
+                    f.vx += (targetVx - f.vx) * Math.min(1, dt * 2.4);
+                    f.x += f.vx * dt;
+                    f.y = Math.max(72, Math.min(worldH - 72, f.baseY + Math.sin(s.time * f.bobFreq + f.phase) * f.bobAmp));
+                }
+
+                // Smooth directional turn blend & subtle vertical pitch
+                f.facingBlend += (f.facing - f.facingBlend) * Math.min(1, dt * 5.2);
+                const dyRate = (f.y - prevY) / Math.max(0.001, dt);
+                f.vy = dyRate;
+                const targetPitch = Math.max(-0.28, Math.min(0.28, dyRate * 0.008));
+                f.pitch += (targetPitch - f.pitch) * Math.min(1, dt * 5.0);
+            }
+
+            // Larger peaceful decorative sea creatures (jellyfish, sea turtles, manta rays)
+            const creatures = s.ambient.creatures;
+            if (creatures) {
+                for (let i = 0; i < creatures.length; i++) {
+                    const c = creatures[i];
+                    const prevY = c.y;
+                    if (c.kind === 'jelly') {
+                        // Gentle pulse-drift floating up and down with subtle horizontal sway
+                        const driftX = Math.sin(s.time * 0.25 + c.phase) * c.baseSpeed;
+                        c.x += driftX * dt;
+                        c.y = Math.max(88, Math.min(worldH - 96, c.baseY + Math.sin(s.time * c.bobFreq + c.phase) * c.bobAmp));
+                        c.facing = driftX >= 0 ? 1 : -1;
+                        c.facingBlend = 1;
+                    } else if (c.kind === 'turtle' || c.kind === 'manta') {
+                        if (c.x < c.minX) c.facing = 1;
+                        else if (c.x > c.maxX) c.facing = -1;
+                        const turnRate = c.kind === 'manta' ? 1.15 : 1.5;
+                        const targetVx = c.facing * c.baseSpeed;
+                        c.vx += (targetVx - c.vx) * Math.min(1, dt * turnRate);
+                        c.x += c.vx * dt;
+                        c.y = Math.max(94, Math.min(worldH - 94, c.baseY + Math.sin(s.time * c.bobFreq + c.phase) * c.bobAmp));
+                        c.facingBlend += (c.facing - c.facingBlend) * Math.min(1, dt * (c.kind === 'manta' ? 2.6 : 3.2));
+                    }
+                    const dyRate = (c.y - prevY) / Math.max(0.001, dt);
+                    c.vy = dyRate;
+                    const maxPitch = c.kind === 'manta' ? 0.24 : (c.kind === 'turtle' ? 0.16 : 0.08);
+                    const targetPitch = c.kind === 'jelly'
+                        ? Math.sin(s.time * c.bobFreq * 0.9 + c.phase) * 0.06
+                        : Math.max(-maxPitch, Math.min(maxPitch, dyRate * 0.01));
+                    c.pitch += (targetPitch - c.pitch) * Math.min(1, dt * 3.5);
+                }
             }
         },
 
