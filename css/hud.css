@@ -154,6 +154,33 @@
     gap: 8px;
 }
 
+.hud-treasure-box {
+    text-align: right;
+    padding-right: 10px;
+    border-right: 1px solid rgba(56, 242, 255, 0.22);
+    line-height: 1.15;
+}
+
+.hud-treasure-box span {
+    display: block;
+    font-size: 10px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+}
+
+.hud-treasure-box strong {
+    display: block;
+    font-size: 14px;
+    color: var(--cyan);
+}
+
+.hud-treasure-box small {
+    display: block;
+    font-size: 10px;
+    color: var(--gold);
+    opacity: 0.9;
+}
+
 .hud-score-box {
     text-align: right;
     padding-right: 8px;
@@ -168,8 +195,15 @@
 }
 
 .hud-score-box strong {
+    display: inline-block;
     font-size: 16px;
     color: var(--gold);
+    transition: transform 0.18s ease, color 0.18s ease;
+}
+
+.hud-score-box strong.score-pop {
+    transform: scale(1.22);
+    color: #fef08a;
 }
 
 .hud-toast {

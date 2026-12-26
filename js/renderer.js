@@ -1373,14 +1373,17 @@
             ctx.save();
             ctx.translate(chest.x, chest.y);
             const openFactor = anim && anim.active ? Math.min(1, anim.elapsed / 1.1) : 0;
+            const pulse = 0.85 + Math.sin(time * 2.6) * 0.15;
 
-            // Golden aura
-            const aura = ctx.createRadialGradient(0, 0, 6, 0, 0, 52 + openFactor * 40);
-            aura.addColorStop(0, `rgba(255, 215, 102, ${0.55 + openFactor * 0.4})`);
+            // Golden underwater aura & subtle pulsing light
+            const auraRad = (56 + openFactor * 44) * (0.95 + Math.sin(time * 2.2) * 0.06);
+            const aura = ctx.createRadialGradient(0, 0, 6, 0, 0, auraRad);
+            aura.addColorStop(0, `rgba(255, 224, 112, ${(0.55 + openFactor * 0.4) * pulse})`);
+            aura.addColorStop(0.5, `rgba(255, 209, 102, ${(0.22 + openFactor * 0.2) * pulse})`);
             aura.addColorStop(1, 'rgba(255, 209, 102, 0)');
             ctx.fillStyle = aura;
             ctx.beginPath();
-            ctx.arc(0, 0, 52 + openFactor * 40, 0, Math.PI * 2);
+            ctx.arc(0, 0, auraRad, 0, Math.PI * 2);
             ctx.fill();
 
             // Chest base
@@ -1451,30 +1454,32 @@
                 for (let i = 0; i < items.length; i++) {
                     const it = items[i];
                     if (it.collected) continue;
-                    if (it.x < camera.x - 40 || it.x > camera.x + viewW + 40 ||
-                        it.y < camera.y - 40 || it.y > camera.y + viewH + 40) {
+                    if (it.x < camera.x - 45 || it.x > camera.x + viewW + 45 ||
+                        it.y < camera.y - 45 || it.y > camera.y + viewH + 45) {
                         continue;
                     }
-                    const rgb = it.type === 'crystal' ? '56, 242, 255' : '255, 209, 102';
-                    for (let s = 0; s < 3; s++) {
-                        const phase = time * 1.6 + i * 1.3 + s * 2.1;
-                        const ox = Math.cos(phase * 0.9) * (14 + s * 4);
-                        const oy = -((phase * 12) % 26) + 8;
-                        const alpha = (1 - ((phase * 12) % 26) / 26) * 0.48;
+                    const isRare = it.type === 'artifact' || it.type === 'symbol' || it.type === 'crystal';
+                    const sparkleCount = isRare ? 5 : 3;
+                    const rgb = it.type === 'crystal' ? '56, 242, 255' : '255, 215, 102';
+                    for (let s = 0; s < sparkleCount; s++) {
+                        const phase = time * (isRare ? 1.9 : 1.55) + i * 1.3 + s * (isRare ? 1.4 : 2.1);
+                        const ox = Math.cos(phase * 0.9) * (13 + s * 3.5);
+                        const oy = -((phase * 12) % (isRare ? 30 : 24)) + 8;
+                        const alpha = (1 - ((phase * 12) % (isRare ? 30 : 24)) / (isRare ? 30 : 24)) * (isRare ? 0.62 : 0.45);
                         ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
                         ctx.beginPath();
-                        ctx.arc(it.x + ox, it.y + oy, 1.7, 0, Math.PI * 2);
+                        ctx.arc(it.x + ox, it.y + oy, isRare ? 1.9 : 1.6, 0, Math.PI * 2);
                         ctx.fill();
                     }
                 }
             }
-            if (chest && chest.x >= camera.x - 60 && chest.x <= camera.x + viewW + 60 &&
-                chest.y >= camera.y - 60 && chest.y <= camera.y + viewH + 60) {
-                for (let s = 0; s < 6; s++) {
-                    const phase = time * 1.4 + s * 1.05;
+            if (chest && chest.x >= camera.x - 65 && chest.x <= camera.x + viewW + 65 &&
+                chest.y >= camera.y - 65 && chest.y <= camera.y + viewH + 65) {
+                for (let s = 0; s < 8; s++) {
+                    const phase = time * 1.45 + s * 0.85;
                     const ox = Math.sin(phase) * (24 + (s % 3) * 8);
-                    const oy = -((phase * 14) % 42) + 10;
-                    const alpha = (1 - ((phase * 14) % 42) / 42) * 0.55;
+                    const oy = -((phase * 14) % 44) + 10;
+                    const alpha = (1 - ((phase * 14) % 44) / 44) * 0.6;
                     ctx.fillStyle = s % 2 === 0
                         ? `rgba(255, 215, 102, ${alpha.toFixed(3)})`
                         : `rgba(56, 242, 255, ${alpha.toFixed(3)})`;
@@ -1491,13 +1496,29 @@
             for (let i = 0; i < items.length; i++) {
                 const it = items[i];
                 if (it.collected) continue;
-                const bob = Math.sin(time * 3.4 + i * 0.9) * 4;
+                const bob = Math.sin(time * 3.1 + i * 0.9) * 4.2;
+                const pulse = 0.82 + Math.sin(time * 2.8 + i * 1.1) * 0.18;
+
                 ctx.save();
                 ctx.translate(it.x, it.y + bob);
 
+                // Subtle pulsing underwater glow halo behind collectible
+                const isCyan = it.type === 'crystal';
+                ctx.fillStyle = isCyan ? 'rgba(56, 242, 255, 0.16)' : 'rgba(255, 209, 102, 0.17)';
+                ctx.globalAlpha = pulse;
+                ctx.beginPath();
+                ctx.arc(0, 0, it.type === 'artifact' ? 21 : 17, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = isCyan ? 'rgba(224, 255, 255, 0.18)' : 'rgba(254, 240, 138, 0.2)';
+                ctx.beginPath();
+                ctx.arc(0, 0, it.type === 'artifact' ? 14 : 11.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+
                 if (it.type === 'coin') {
-                    ctx.shadowColor = '#ffd166';
-                    ctx.shadowBlur = 10;
+                    // Smooth horizontal spin effect
+                    const spinScale = 0.72 + Math.abs(Math.cos(time * 2.4 + i * 0.8)) * 0.28;
+                    ctx.scale(spinScale, 1);
                     ctx.fillStyle = '#ffd166';
                     ctx.strokeStyle = '#fffbeb';
                     ctx.lineWidth = 2;
@@ -1505,11 +1526,24 @@
                     ctx.arc(0, 0, 10, 0, Math.PI * 2);
                     ctx.fill();
                     ctx.stroke();
+
+                    // Inner embossed rim & emblem
+                    ctx.strokeStyle = '#f59e0b';
+                    ctx.lineWidth = 1.2;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 6.8, 0, Math.PI * 2);
+                    ctx.stroke();
                     ctx.fillStyle = '#92400e';
-                    ctx.fillRect(-2, -5, 4, 10);
+                    ctx.fillRect(-1.8, -4.5, 3.6, 9);
+
+                    // Top-left shine glint
+                    ctx.fillStyle = '#ffffff';
+                    ctx.globalAlpha = 0.65;
+                    ctx.beginPath();
+                    ctx.arc(-3.5, -3.5, 1.6, 0, Math.PI * 2);
+                    ctx.fill();
                 } else if (it.type === 'key') {
-                    ctx.shadowColor = '#ffd166';
-                    ctx.shadowBlur = 14;
+                    ctx.rotate(Math.sin(time * 2.2 + i) * 0.12);
                     ctx.strokeStyle = '#ffd166';
                     ctx.lineWidth = 3.2;
                     ctx.lineCap = 'round';
@@ -1522,9 +1556,14 @@
                     ctx.moveTo(12, 0);
                     ctx.lineTo(12, 5);
                     ctx.stroke();
+
+                    // Gleaming highlight & jewel on key bow
+                    ctx.fillStyle = '#fef08a';
+                    ctx.beginPath();
+                    ctx.arc(-6, 0, 2.2, 0, Math.PI * 2);
+                    ctx.fill();
                 } else if (it.type === 'crystal') {
-                    ctx.shadowColor = '#38f2ff';
-                    ctx.shadowBlur = 16;
+                    ctx.rotate(Math.sin(time * 1.8 + i) * 0.08);
                     ctx.fillStyle = '#38f2ff';
                     ctx.strokeStyle = '#e0ffff';
                     ctx.lineWidth = 1.8;
@@ -1537,9 +1576,19 @@
                     ctx.closePath();
                     ctx.fill();
                     ctx.stroke();
+
+                    // Inner facet highlight
+                    ctx.fillStyle = '#e0ffff';
+                    ctx.globalAlpha = 0.55;
+                    ctx.beginPath();
+                    ctx.moveTo(0, -11);
+                    ctx.lineTo(4, -2);
+                    ctx.lineTo(0, 8);
+                    ctx.lineTo(-3, -2);
+                    ctx.closePath();
+                    ctx.fill();
                 } else if (it.type === 'symbol') {
-                    ctx.shadowColor = '#ffd166';
-                    ctx.shadowBlur = 14;
+                    ctx.rotate(Math.sin(time * 1.5 + i) * 0.16);
                     ctx.fillStyle = '#062c49';
                     ctx.strokeStyle = '#ffd166';
                     ctx.lineWidth = 2.5;
@@ -1551,13 +1600,13 @@
                     ctx.closePath();
                     ctx.fill();
                     ctx.stroke();
+
                     ctx.fillStyle = '#38f2ff';
                     ctx.beginPath();
-                    ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+                    ctx.arc(0, 0, 4.5 + Math.sin(time * 3.5 + i) * 0.6, 0, Math.PI * 2);
                     ctx.fill();
                 } else if (it.type === 'artifact') {
-                    ctx.shadowColor = '#fbbf24';
-                    ctx.shadowBlur = 18;
+                    ctx.rotate(Math.sin(time * 1.4 + i) * 0.07);
                     ctx.fillStyle = '#f59e0b';
                     ctx.strokeStyle = '#fef08a';
                     ctx.lineWidth = 2;
@@ -1572,9 +1621,16 @@
                     ctx.closePath();
                     ctx.fill();
                     ctx.stroke();
+
+                    // Glowing centerpiece & side pearls
                     ctx.fillStyle = '#38f2ff';
                     ctx.beginPath();
-                    ctx.arc(0, 2, 3, 0, Math.PI * 2);
+                    ctx.arc(0, 2, 3.2, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#fef08a';
+                    ctx.beginPath();
+                    ctx.arc(-6.5, 4, 1.5, 0, Math.PI * 2);
+                    ctx.arc(6.5, 4, 1.5, 0, Math.PI * 2);
                     ctx.fill();
                 }
                 ctx.restore();
@@ -1943,7 +1999,19 @@
                 const baseAlpha = (p.alpha !== undefined ? p.alpha : 1) * lifeRatio;
                 if (baseAlpha <= 0.01) continue;
 
-                if (p.kind === 'ring') {
+                if (p.kind === 'glowFlash') {
+                    const rad = p.size * (0.55 + (1 - lifeRatio) * 0.9);
+                    ctx.globalAlpha = baseAlpha * 0.45;
+                    ctx.fillStyle = p.color;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.globalAlpha = baseAlpha * 0.65;
+                    ctx.fillStyle = '#fffbeb';
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, rad * 0.48, 0, Math.PI * 2);
+                    ctx.fill();
+                } else if (p.kind === 'ring') {
                     const easeOut = 1 - (1 - lifeRatio) * (1 - lifeRatio);
                     const rad = p.size + (1 - lifeRatio) * 26;
                     ctx.globalAlpha = baseAlpha * 0.85;

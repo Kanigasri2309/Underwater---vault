@@ -49,6 +49,8 @@
                 hudO2Text: $('hud-o2-text'),
                 hudO2Bar: $('hud-o2-bar'),
                 hudTimer: $('hud-timer'),
+                hudTreasures: $('hud-treasures'),
+                hudTotalTreasures: $('hud-total-treasures'),
                 hudScore: $('hud-score'),
                 hudToast: $('hud-toast'),
                 hudHintBar: $('hud-hint-bar'),
@@ -387,32 +389,42 @@
             this.els.hudTimer.textContent = state.timeRemaining !== null ? `⏱ ${mins}:${secs}` : `${mins}:${secs}`;
             this.els.hudTimer.classList.toggle('urgent', state.timeRemaining !== null && state.timeRemaining <= 25);
 
-            // Score
+            // Treasures (current level progress & career total)
+            const totalInLevel = state.collectibles ? state.collectibles.length : 0;
+            if (this.els.hudTreasures) {
+                this.els.hudTreasures.textContent = `${state.treasuresCollected} / ${totalInLevel}`;
+            }
+            if (this.els.hudTotalTreasures) {
+                const careerTotal = (UV.Storage.state.totalTreasures || 0) + state.treasuresCollected;
+                this.els.hudTotalTreasures.textContent = `Total: ${careerTotal}`;
+            }
+
+            // Score with brief pop highlight on increase
+            if (this._lastScore !== undefined && state.score > this._lastScore && this.els.hudScore) {
+                this.els.hudScore.classList.add('score-pop');
+                if (this._scorePopTimer) window.clearTimeout(this._scorePopTimer);
+                this._scorePopTimer = window.setTimeout(() => {
+                    if (this.els.hudScore) this.els.hudScore.classList.remove('score-pop');
+                }, 220);
+            }
+            this._lastScore = state.score;
             this.els.hudScore.textContent = state.score;
 
-            // Objectives list
+            // Objectives list (with remaining count clarity)
             const lines = [];
             const obj = lvl.objectives;
-            if (obj.key) {
-                const done = state.counts.keys >= obj.key;
-                lines.push(`<div class="obj-item ${done ? 'done' : ''}">${done ? '✓' : '•'} Golden Keys: ${Math.min(state.counts.keys, obj.key)} / ${obj.key}</div>`);
-            }
-            if (obj.coin) {
-                const done = state.counts.coins >= obj.coin;
-                lines.push(`<div class="obj-item ${done ? 'done' : ''}">${done ? '✓' : '•'} Treasure Coins: ${Math.min(state.counts.coins, obj.coin)} / ${obj.coin}</div>`);
-            }
-            if (obj.symbol) {
-                const done = state.counts.symbols >= obj.symbol;
-                lines.push(`<div class="obj-item ${done ? 'done' : ''}">${done ? '✓' : '•'} Ancient Symbols: ${Math.min(state.counts.symbols, obj.symbol)} / ${obj.symbol}</div>`);
-            }
-            if (obj.crystal) {
-                const done = state.counts.crystals >= obj.crystal;
-                lines.push(`<div class="obj-item ${done ? 'done' : ''}">${done ? '✓' : '•'} Energy Crystals: ${Math.min(state.counts.crystals, obj.crystal)} / ${obj.crystal}</div>`);
-            }
-            if (obj.artifact) {
-                const done = state.counts.artifacts >= obj.artifact;
-                lines.push(`<div class="obj-item ${done ? 'done' : ''}">${done ? '✓' : '•'} Ancient Artifacts: ${Math.min(state.counts.artifacts, obj.artifact)} / ${obj.artifact}</div>`);
-            }
+            const fmtObj = (label, current, target) => {
+                const clamped = Math.min(current, target);
+                const left = Math.max(0, target - clamped);
+                const done = clamped >= target;
+                const suffix = done ? '' : ` <span style="opacity:0.75">(${left} left)</span>`;
+                return `<div class="obj-item ${done ? 'done' : ''}">${done ? '✓' : '•'} ${label}: ${clamped} / ${target}${suffix}</div>`;
+            };
+            if (obj.key) lines.push(fmtObj('Golden Keys', state.counts.keys, obj.key));
+            if (obj.coin) lines.push(fmtObj('Treasure Coins', state.counts.coins, obj.coin));
+            if (obj.symbol) lines.push(fmtObj('Ancient Symbols', state.counts.symbols, obj.symbol));
+            if (obj.crystal) lines.push(fmtObj('Energy Crystals', state.counts.crystals, obj.crystal));
+            if (obj.artifact) lines.push(fmtObj('Ancient Artifacts', state.counts.artifacts, obj.artifact));
             if (obj.puzzle) {
                 const activeCount = state.pressurePlates.filter(p => p.activated).length + state.switches.filter(s => s.activated).length;
                 const done = activeCount >= obj.puzzle;

@@ -122,6 +122,20 @@
                 y,
                 vx: 0,
                 vy: 0,
+                size: opts.glowSize || 24,
+                color,
+                life: 0.36,
+                maxLife: 0.36,
+                gravity: 0,
+                drag: 1,
+                alpha: 0.72,
+                kind: 'glowFlash'
+            });
+            this.pushParticle(particles, {
+                x,
+                y,
+                vx: 0,
+                vy: 0,
                 size: 7,
                 color,
                 life: 0.48,

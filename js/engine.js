@@ -640,56 +640,67 @@
                         s.counts.coins++;
                         s.score += 100;
                         UV.Audio.playCoin();
-                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 10, { sparkle: true, bubbles: 3 });
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 12, { sparkle: true, bubbles: 3, glowSize: 22 });
                         this._addFloatingText(item.x, item.y - 14, '+100 Coin', '#ffd166');
                     } else if (item.type === 'key') {
                         s.counts.keys++;
                         s.score += 250;
                         UV.Audio.playKey();
-                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 14, { sparkle: true, bubbles: 4 });
-                        this._addFloatingText(item.x, item.y - 14, 'Golden Key!', '#ffd166');
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 16, { sparkle: true, bubbles: 4, glowSize: 26 });
+                        this._addFloatingText(item.x, item.y - 14, '+250 Golden Key!', '#ffd166');
                     } else if (item.type === 'symbol') {
                         s.counts.symbols++;
                         s.score += 300;
                         UV.Audio.playSymbol();
-                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 16, { sparkle: true, bubbles: 5 });
-                        this._addFloatingText(item.x, item.y - 14, 'Ancient Symbol!', '#38f2ff');
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#ffd166', 18, { sparkle: true, bubbles: 5, glowSize: 30 });
+                        this._addFloatingText(item.x, item.y - 14, '+300 Ancient Symbol!', '#38f2ff');
+                        this._toast('✨ Ancient Symbol Collected! (+300)');
                     } else if (item.type === 'crystal') {
                         s.counts.crystals++;
                         s.score += 350;
                         UV.Audio.playCrystal();
-                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#38f2ff', 18, { sparkle: true, bubbles: 5 });
-                        this._addFloatingText(item.x, item.y - 14, 'Energy Crystal!', '#38f2ff');
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#38f2ff', 20, { sparkle: true, bubbles: 5, glowSize: 32 });
+                        this._addFloatingText(item.x, item.y - 14, '+350 Energy Crystal!', '#38f2ff');
+                        this._toast('💎 Energy Crystal Collected! (+350)');
                     } else if (item.type === 'artifact') {
                         s.counts.artifacts++;
                         s.score += 500;
                         UV.Audio.playArtifact();
-                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#fbbf24', 20, { sparkle: true, bubbles: 6 });
-                        this._addFloatingText(item.x, item.y - 14, item.label || 'Ancient Artifact!', '#fde047');
+                        UV.Entities.spawnPickupParticles(s.particles, item.x, item.y, '#fbbf24', 22, { sparkle: true, bubbles: 6, glowSize: 34 });
+                        this._addFloatingText(item.x, item.y - 14, `+500 ${item.label || 'Ancient Artifact!'}`, '#fde047');
+                        this._toast(`👑 ${item.label || 'Ancient Artifact'} Claimed! (+500)`);
                     }
 
-                    // Check objective completion chime
+                    // Check objective completion chime & notification
                     const req = s.level.objectives;
                     if (req.key && s.counts.keys === req.key && !s.objectiveToastFlags.keys) {
                         s.objectiveToastFlags.keys = true;
                         UV.Audio.playObjective();
+                        this._toast('🔑 All Golden Keys Collected!');
                     }
                     if (req.coin && s.counts.coins === req.coin && !s.objectiveToastFlags.coins) {
                         s.objectiveToastFlags.coins = true;
                         UV.Audio.playObjective();
+                        this._toast('🪙 All Treasure Coins Collected!');
                     }
                     if (req.symbol && s.counts.symbols === req.symbol && !s.objectiveToastFlags.symbols) {
                         s.objectiveToastFlags.symbols = true;
                         UV.Audio.playObjective();
+                        this._toast('🔱 All Ancient Symbols Collected!');
                     }
                     if (req.crystal && s.counts.crystals === req.crystal && !s.objectiveToastFlags.crystals) {
                         s.objectiveToastFlags.crystals = true;
                         UV.Audio.playObjective();
+                        this._toast('💠 All Energy Crystals Collected!');
                     }
                     if (req.artifact && s.counts.artifacts === req.artifact && !s.objectiveToastFlags.artifacts) {
                         s.objectiveToastFlags.artifacts = true;
                         UV.Audio.playObjective();
+                        this._toast('👑 All Ancient Artifacts Collected!');
                     }
+
+                    // Update score and treasure progress HUD immediately
+                    this._emitHud();
                 }
             }
         },
