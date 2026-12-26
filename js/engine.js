@@ -120,7 +120,18 @@
                 score: 0,
                 treasuresCollected: 0,
                 counts: { keys: 0, coins: 0, symbols: 0, crystals: 0, artifacts: 0 },
-                doors: level.doors.map(d => Object.assign({}, d, { openProgress: 0, isOpen: false })),
+                doors: level.doors.map(d => Object.assign({}, d, {
+                    openProgress: 0,
+                    isOpen: false,
+                    mechAngle: 0,
+                    mechSpeed: 0.42,
+                    lockBumpTimer: 0,
+                    lockFeedbackCooldown: 0,
+                    nearLocked: false,
+                    openGlowTimer: 0,
+                    seamSparkTimer: 0,
+                    ambientParticleTimer: 0.25 + Math.random() * 0.45
+                })),
                 collectibles: level.collectibles.map(c => Object.assign({}, c, { collected: false })),
                 hazards: level.hazards.map(h => Object.assign({}, h)),
                 oxygenStations: level.oxygenStations.map(o => Object.assign({}, o)),
@@ -583,9 +594,13 @@
                 }
             }
 
-            // Evaluate Door unlock rules
+            // Evaluate Door unlock rules & animate vault door mechanisms/particles
+            const diver = s.diver;
             for (let i = 0; i < s.doors.length; i++) {
                 const door = s.doors[i];
+                const dcx = door.x + door.w / 2;
+                const dcy = door.y + door.h / 2;
+
                 if (!door.isOpen) {
                     let unlocked = true;
                     const req = door.requires || {};
@@ -610,21 +625,179 @@
 
                     if (unlocked) {
                         door.isOpen = true;
+                        door.nearLocked = false;
+                        door.lockBumpTimer = 0;
+                        door.openGlowTimer = 1.65;
+                        door.mechSpeed = 7.5;
                         UV.Audio.playDoorOpen();
-                        UV.Entities.spawnPickupParticles(s.particles, door.x + door.w / 2, door.y + door.h / 2, door.color || '#ffd166', 18);
-                        this._addFloatingText(door.x + door.w / 2, door.y - 12, door.openText || 'Door Unsealed!', '#ffd166');
+
+                        const burstColor = door.color || '#ffd166';
+                        UV.Entities.spawnPickupParticles(s.particles, dcx, dcy, burstColor, 20, {
+                            sparkle: true,
+                            bubbles: 6,
+                            glowSize: door.w > 80 ? 44 : 32
+                        });
+                        // Extra golden & cyan rune sparks across the door span
+                        const spanCount = door.w > 80 ? 12 : 6;
+                        for (let p = 0; p < spanCount; p++) {
+                            const px = door.x + door.w * (0.12 + 0.76 * (p / Math.max(1, spanCount - 1)));
+                            const py = dcy + (Math.random() - 0.5) * (door.h * 0.5);
+                            UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(px, py, {
+                                angle: -Math.PI / 2 + (Math.random() - 0.5) * 2.2,
+                                speed: 28 + Math.random() * 58,
+                                color: p % 3 === 0 ? '#38f2ff' : (p % 2 === 0 ? '#fef08a' : '#ffd166'),
+                                size: 2.1 + Math.random() * 2.2,
+                                life: 0.65 + Math.random() * 0.45,
+                                gravity: -16,
+                                drag: 0.2,
+                                shape: p % 2 === 0 ? 'glint' : 'circle',
+                                alpha: 0.92
+                            }));
+                        }
+
+                        this._addFloatingText(dcx, door.y - 12, door.openText || 'Door Unsealed!', '#ffd166');
                         if (door.isExitDoor) {
                             s.exitUnlocked = true;
                             UV.Audio.playObjective();
                             this._toast('Vault Door Unsealed! Swim to the glowing exit!');
                         }
+                    } else {
+                        // Locked door feedback & gentle rotating mechanism idle
+                        door.lockBumpTimer = Math.max(0, (door.lockBumpTimer || 0) - dt);
+                        door.lockFeedbackCooldown = Math.max(0, (door.lockFeedbackCooldown || 0) - dt);
+
+                        const nearRange = Math.max(door.w, door.h) * 0.5 + 48;
+                        const closestX = Math.max(door.x, Math.min(diver.x, door.x + door.w));
+                        const closestY = Math.max(door.y, Math.min(diver.y, door.y + door.h));
+                        const edgeDist = Math.hypot(diver.x - closestX, diver.y - closestY);
+                        door.nearLocked = edgeDist <= nearRange;
+
+                        const targetSpeed = door.lockBumpTimer > 0 ? 1.85 : (door.nearLocked ? 0.72 : 0.36);
+                        door.mechSpeed += (targetSpeed - door.mechSpeed) * Math.min(1, dt * 6);
+                        door.mechAngle += dt * door.mechSpeed;
+
+                        // Detect diver pressing against locked door
+                        if (this._circleRect(diver.x, diver.y, diver.radius + 3.5, door.x, door.y, door.w, door.h)) {
+                            door.lockBumpTimer = 0.45;
+                            if (door.lockFeedbackCooldown <= 0) {
+                                door.lockFeedbackCooldown = 1.6;
+                                UV.Audio.playMechanism();
+                                const lockHint = this._getDoorLockedHint(door);
+                                if (lockHint) {
+                                    const fbY = door.y <= T * 1.4 ? door.y + door.h + 38 : door.y - 36;
+                                    this._addFloatingText(dcx, fbY, lockHint, '#ffd166');
+                                }
+                                for (let sp = 0; sp < 6; sp++) {
+                                    UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(dcx, dcy, {
+                                        angle: (Math.PI * 2 * sp) / 6 + Math.random() * 0.4,
+                                        speed: 32 + Math.random() * 36,
+                                        color: sp % 2 === 0 ? '#ffd166' : '#ff6b8b',
+                                        size: 1.8 + Math.random() * 1.5,
+                                        life: 0.42 + Math.random() * 0.25,
+                                        gravity: -10,
+                                        drag: 0.18,
+                                        shape: sp % 2 === 0 ? 'glint' : 'circle',
+                                        alpha: 0.9
+                                    }));
+                                }
+                            }
+                        }
+
+                        // Subtle ambient golden motes drifting near ancient vault doors
+                        if (door.kind !== 'barrier') {
+                            door.ambientParticleTimer = (door.ambientParticleTimer || 0) - dt;
+                            if (door.ambientParticleTimer <= 0) {
+                                door.ambientParticleTimer = door.isExitDoor ? (0.28 + Math.random() * 0.32) : (0.45 + Math.random() * 0.45);
+                                const px = door.x + 6 + Math.random() * Math.max(8, door.w - 12);
+                                const py = door.y + 6 + Math.random() * Math.max(8, door.h - 12);
+                                UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(px, py, {
+                                    angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.55,
+                                    speed: 10 + Math.random() * 12,
+                                    color: Math.random() < 0.78 ? '#ffd166' : '#38f2ff',
+                                    size: 1.3 + Math.random() * 1.2,
+                                    life: 0.85 + Math.random() * 0.55,
+                                    gravity: -6,
+                                    drag: 0.75,
+                                    shape: Math.random() < 0.45 ? 'glint' : 'circle',
+                                    alpha: 0.62
+                                }));
+                            }
+                        }
                     }
                 }
 
-                if (door.isOpen && door.openProgress < 1) {
-                    door.openProgress = Math.min(1, door.openProgress + dt * 1.9);
+                if (door.isOpen) {
+                    door.openGlowTimer = Math.max(0, (door.openGlowTimer || 0) - dt);
+                    if (door.openProgress < 1) {
+                        door.openProgress = Math.min(1, door.openProgress + dt * 1.55);
+                        door.mechAngle += dt * (2.6 + (1 - door.openProgress) * 6.5);
+
+                        // Subtle golden seam sparks as the vault door slides open
+                        if (door.kind !== 'barrier') {
+                            door.seamSparkTimer = (door.seamSparkTimer || 0) - dt;
+                            if (door.seamSparkTimer <= 0) {
+                                door.seamSparkTimer = 0.065;
+                                UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(
+                                    dcx + (Math.random() - 0.5) * Math.min(24, door.w * 0.35),
+                                    dcy + (Math.random() - 0.5) * Math.min(20, door.h * 0.45),
+                                    {
+                                        angle: -Math.PI / 2 + (Math.random() - 0.5) * 1.6,
+                                        speed: 18 + Math.random() * 34,
+                                        color: Math.random() < 0.7 ? '#fef08a' : '#38f2ff',
+                                        size: 1.6 + Math.random() * 1.6,
+                                        life: 0.5 + Math.random() * 0.3,
+                                        gravity: -14,
+                                        drag: 0.3,
+                                        shape: Math.random() < 0.5 ? 'glint' : 'circle',
+                                        alpha: 0.85
+                                    }
+                                ));
+                            }
+                        }
+                    }
                 }
             }
+        },
+
+        _getDoorLockedHint(door) {
+            const s = this.state;
+            const req = (door && door.requires) || {};
+            const missing = [];
+            if (req.keys && s.counts.keys < req.keys) {
+                const left = req.keys - s.counts.keys;
+                missing.push(`${left} Key${left > 1 ? 's' : ''}`);
+            }
+            if (req.coins && s.counts.coins < req.coins) {
+                const left = req.coins - s.counts.coins;
+                missing.push(`${left} Coin${left > 1 ? 's' : ''}`);
+            }
+            if (req.symbols && s.counts.symbols < req.symbols) {
+                const left = req.symbols - s.counts.symbols;
+                missing.push(`${left} Symbol${left > 1 ? 's' : ''}`);
+            }
+            if (req.crystals && s.counts.crystals < req.crystals) {
+                const left = req.crystals - s.counts.crystals;
+                missing.push(`${left} Crystal${left > 1 ? 's' : ''}`);
+            }
+            if (req.artifacts && s.counts.artifacts < req.artifacts) {
+                const left = req.artifacts - s.counts.artifacts;
+                missing.push(`${left} Artifact${left > 1 ? 's' : ''}`);
+            }
+            if (req.plateIds) {
+                const left = req.plateIds.filter(pid => {
+                    const p = s.pressurePlates.find(pl => pl.id === pid);
+                    return !p || !p.activated;
+                }).length;
+                if (left > 0) missing.push(left > 1 ? `${left} Plates` : 'Pressure Plate');
+            }
+            if (req.switchIds) {
+                const left = req.switchIds.filter(sid => {
+                    const sw = s.switches.find(x => x.id === sid);
+                    return !sw || !sw.activated;
+                }).length;
+                if (left > 0) missing.push(`${left} Rune Switch${left > 1 ? 'es' : ''}`);
+            }
+            return missing.length ? `Locked: Need ${missing.join(' & ')}` : 'Locked';
         },
 
         _updateCollectibles() {

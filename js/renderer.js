@@ -106,7 +106,7 @@
             this._drawOxygenStations(ctx, state.oxygenStations, time, level.worldH);
 
             // 10. Locked Doors & Energy Barriers
-            this._drawDoors(ctx, state.doors, time);
+            this._drawDoors(ctx, state.doors, time, state);
 
             // 11. Exit Portal or Legendary Treasure Chest
             if (state.exitPortal) {
@@ -138,7 +138,8 @@
             this._drawBubbles(ctx, ambient, time, camera, viewW, viewH, level.worldH, level.theme);
             this._drawParticles(ctx, particles, level.worldH, level.theme);
 
-            // 18. Floating world-space feedback texts
+            // 18. Locked-door proximity badges & floating world-space feedback texts
+            this._drawDoorFeedbackBadges(ctx, state.doors, state, time);
             this._drawFloatingTexts(ctx, state.floatingTexts);
 
             ctx.restore();
@@ -1275,67 +1276,693 @@
             }
         },
 
-        _drawDoors(ctx, doors, time) {
+        _getDoorOrientation(d, level) {
+            if (d.w > d.h * 1.15) return 'horizontal';
+            if (d.h > d.w * 1.15) return 'vertical';
+            if (level && level.grid) {
+                const c = Math.floor((d.x + d.w * 0.5) / T);
+                const r = Math.floor((d.y + d.h * 0.5) / T);
+                const wallTop = r > 0 && level.grid[r - 1] && level.grid[r - 1][c] === '#';
+                const wallBottom = r + 1 < level.rows && level.grid[r + 1] && level.grid[r + 1][c] === '#';
+                const wallLeft = c > 0 && level.grid[r] && level.grid[r][c - 1] === '#';
+                const wallRight = c + 1 < level.cols && level.grid[r] && level.grid[r][c + 1] === '#';
+                if (wallTop && wallBottom && !(wallLeft && wallRight)) return 'vertical';
+            }
+            return 'horizontal';
+        },
+
+        _getDoorProgressSummary(d, state) {
+            const req = (d && d.requires) || {};
+            const counts = (state && state.counts) || { keys: 0, coins: 0, symbols: 0, crystals: 0, artifacts: 0 };
+            const plates = (state && state.pressurePlates) || [];
+            const switches = (state && state.switches) || [];
+
+            const pips = [];
+            const missingParts = [];
+            let satisfied = 0;
+            let total = 0;
+
+            const addCountReq = (have, need, singular, plural, color) => {
+                if (!need) return;
+                const clamped = Math.min(have, need);
+                satisfied += clamped;
+                total += need;
+                for (let k = 0; k < need; k++) {
+                    pips.push({ met: k < clamped, color });
+                }
+                if (clamped < need) {
+                    missingParts.push(`${clamped}/${need} ${need === 1 ? singular : plural}`);
+                }
+            };
+
+            addCountReq(counts.keys || 0, req.keys || 0, 'Key', 'Keys', '#ffd166');
+            addCountReq(counts.coins || 0, req.coins || 0, 'Coin', 'Coins', '#ffd166');
+            addCountReq(counts.symbols || 0, req.symbols || 0, 'Symbol', 'Symbols', '#38f2ff');
+            addCountReq(counts.crystals || 0, req.crystals || 0, 'Crystal', 'Crystals', '#38f2ff');
+            addCountReq(counts.artifacts || 0, req.artifacts || 0, 'Artifact', 'Artifacts', '#fef08a');
+
+            if (req.plateIds && req.plateIds.length) {
+                let metPlates = 0;
+                for (let i = 0; i < req.plateIds.length; i++) {
+                    const p = plates.find(pl => pl.id === req.plateIds[i]);
+                    const ok = !!(p && p.activated);
+                    if (ok) metPlates++;
+                    pips.push({ met: ok, color: '#34d399' });
+                }
+                satisfied += metPlates;
+                total += req.plateIds.length;
+                if (metPlates < req.plateIds.length) {
+                    missingParts.push(req.plateIds.length === 1 ? 'Pressure Plate' : `${metPlates}/${req.plateIds.length} Plates`);
+                }
+            }
+
+            if (req.switchIds && req.switchIds.length) {
+                let metSwitches = 0;
+                for (let i = 0; i < req.switchIds.length; i++) {
+                    const sw = switches.find(x => x.id === req.switchIds[i]);
+                    const ok = !!(sw && sw.activated);
+                    if (ok) metSwitches++;
+                    pips.push({ met: ok, color: '#38f2ff' });
+                }
+                satisfied += metSwitches;
+                total += req.switchIds.length;
+                if (metSwitches < req.switchIds.length) {
+                    missingParts.push(req.switchIds.length === 1 ? 'Rune Switch' : `${metSwitches}/${req.switchIds.length} Switches`);
+                }
+            }
+
+            return {
+                satisfied,
+                total,
+                ratio: total > 0 ? satisfied / total : 0,
+                pips,
+                badgeText: missingParts.length ? missingParts.join(' • ') : 'Vault Sealed'
+            };
+        },
+
+        _drawVaultLeaf(ctx, x, y, w, h, side, orientation, d, time, readyRatio, unlockPhase, bumpRatio) {
+            if (w <= 1 || h <= 1) return;
+            const accent = d.color || '#ffd166';
+            const pulse = 0.72 + Math.sin(time * 2.6 + (side === 0 ? 0 : 1.1)) * 0.28;
+            const glowBoost = Math.min(1, 0.45 + readyRatio * 0.35 + unlockPhase * 0.55);
+
+            ctx.save();
+            // Deep oceanic metallic-stone slab gradient
+            const grad = orientation === 'horizontal'
+                ? ctx.createLinearGradient(x, y, x + w, y + h)
+                : ctx.createLinearGradient(x, y, x, y + h);
+            grad.addColorStop(0, '#0a1f38');
+            grad.addColorStop(0.5, d.isExitDoor ? '#153459' : '#112c4d');
+            grad.addColorStop(1, '#08172b');
+
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.roundRect(x, y, w, h, 3);
+            ctx.fill();
+
+            // Outer bronze/gold metallic rim
+            ctx.strokeStyle = bumpRatio > 0 ? '#ff8fa3' : accent;
+            ctx.lineWidth = d.isExitDoor ? 2.4 : 2;
+            ctx.stroke();
+
+            // Inner beveled inset panel
+            const pad = Math.min(4.5, Math.min(w, h) * 0.14);
+            if (w > pad * 2 + 4 && h > pad * 2 + 4) {
+                ctx.fillStyle = 'rgba(4, 15, 30, 0.52)';
+                ctx.strokeStyle = `rgba(255, 209, 102, ${(0.34 + unlockPhase * 0.45).toFixed(3)})`;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.roundRect(x + pad, y + pad, w - pad * 2, h - pad * 2, 2);
+                ctx.fill();
+                ctx.stroke();
+            }
+
+            // Corner golden rivets
+            const rOff = 3.5;
+            if (w >= 16 && h >= 16) {
+                ctx.fillStyle = `rgba(254, 240, 138, ${(0.58 + unlockPhase * 0.35).toFixed(3)})`;
+                const corners = [
+                    [x + rOff, y + rOff],
+                    [x + w - rOff, y + rOff],
+                    [x + rOff, y + h - rOff],
+                    [x + w - rOff, y + h - rOff]
+                ];
+                for (let c = 0; c < corners.length; c++) {
+                    ctx.beginPath();
+                    ctx.arc(corners[c][0], corners[c][1], 1.25, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // Glowing golden & cyan ancient symbols carved into each leaf
+            const cx = x + w * 0.5;
+            const cy = y + h * 0.5;
+            const runeAlpha = Math.min(1, (0.48 + pulse * 0.28) * glowBoost + bumpRatio * 0.28);
+
+            // Energy conduit line connecting leaf runes toward the central seal
+            ctx.strokeStyle = `rgba(56, 242, 255, ${(runeAlpha * 0.72).toFixed(3)})`;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            if (orientation === 'horizontal') {
+                const dir = side === 0 ? 1 : -1;
+                const startX = cx - dir * Math.max(4, w * 0.28);
+                const endX = side === 0 ? x + w - 2 : x + 2;
+                ctx.moveTo(startX, cy);
+                ctx.lineTo(endX, cy);
+            } else {
+                const dir = side === 0 ? 1 : -1;
+                const startY = cy - dir * Math.max(4, h * 0.24);
+                const endY = side === 0 ? y + h - 2 : y + 2;
+                ctx.moveTo(cx, startY);
+                ctx.lineTo(cx, endY);
+            }
+            ctx.stroke();
+
+            // Place 1 or 2 ancient rune medallions depending on leaf width (wide doors get symmetric glyphs)
+            const glyphCount = orientation === 'horizontal' && w >= 66 ? 2 : 1;
+            for (let g = 0; g < glyphCount; g++) {
+                const gx = glyphCount === 2 ? x + w * (g === 0 ? 0.34 : 0.68) : (orientation === 'horizontal' ? x + w * (side === 0 ? 0.44 : 0.56) : cx);
+                const gy = cy;
+                const gs = Math.max(4.5, Math.min(9.5, Math.min(w, h) * 0.24));
+
+                // Soft cyan + gold aura behind rune
+                ctx.fillStyle = `rgba(255, 209, 102, ${(runeAlpha * 0.22).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(gx, gy, gs * 1.35, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Carved golden diamond rune frame
+                ctx.strokeStyle = `rgba(255, 209, 102, ${runeAlpha.toFixed(3)})`;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(gx, gy - gs);
+                ctx.lineTo(gx + gs * 0.82, gy);
+                ctx.lineTo(gx, gy + gs);
+                ctx.lineTo(gx - gs * 0.82, gy);
+                ctx.closePath();
+                ctx.stroke();
+
+                // Subtle golden chevron/trident wings on larger panels
+                if (gs >= 6) {
+                    ctx.strokeStyle = `rgba(254, 240, 138, ${(runeAlpha * 0.72).toFixed(3)})`;
+                    ctx.lineWidth = 1.1;
+                    ctx.beginPath();
+                    ctx.moveTo(gx - gs * 1.15, gy - gs * 0.45);
+                    ctx.lineTo(gx - gs * 0.7, gy);
+                    ctx.lineTo(gx - gs * 1.15, gy + gs * 0.45);
+                    ctx.moveTo(gx + gs * 1.15, gy - gs * 0.45);
+                    ctx.lineTo(gx + gs * 0.7, gy);
+                    ctx.lineTo(gx + gs * 1.15, gy + gs * 0.45);
+                    ctx.stroke();
+                }
+
+                // Glowing cyan core jewel inside golden rune
+                ctx.fillStyle = `rgba(56, 242, 255, ${Math.min(1, runeAlpha + 0.15).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(gx, gy, Math.max(1.8, gs * 0.34), 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Reinforced inner seam edge highlight
+            ctx.strokeStyle = `rgba(254, 240, 138, ${(0.4 + unlockPhase * 0.5).toFixed(3)})`;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            if (orientation === 'horizontal') {
+                const seamX = side === 0 ? x + w - 1 : x + 1;
+                ctx.moveTo(seamX, y + 3);
+                ctx.lineTo(seamX, y + h - 3);
+            } else {
+                const seamY = side === 0 ? y + h - 1 : y + 1;
+                ctx.moveTo(x + 3, seamY);
+                ctx.lineTo(x + w - 3, seamY);
+            }
+            ctx.stroke();
+
+            ctx.restore();
+        },
+
+        _drawVaultMechanism(ctx, cx, cy, radius, mechAngle, unlockPhase, slideEase, bumpRatio, readyRatio, d, time) {
+            const fade = Math.max(0, 1 - slideEase * 1.35);
+            if (fade <= 0.02) return;
+
+            const accent = d.color || '#ffd166';
+            const pulse = 0.75 + Math.sin(time * 3.4) * 0.25;
+
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.globalAlpha = fade;
+
+            // Soft golden-cyan mechanism halo
+            const haloR = radius * (1.65 + unlockPhase * 0.55 + bumpRatio * 0.35);
+            const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, haloR);
+            if (bumpRatio > 0.1) {
+                halo.addColorStop(0, `rgba(255, 107, 139, ${(0.48 * bumpRatio).toFixed(3)})`);
+                halo.addColorStop(0.55, `rgba(255, 209, 102, ${(0.3 * bumpRatio).toFixed(3)})`);
+            } else {
+                halo.addColorStop(0, `rgba(56, 242, 255, ${(0.28 + unlockPhase * 0.45 + readyRatio * 0.16).toFixed(3)})`);
+                halo.addColorStop(0.55, `rgba(255, 209, 102, ${(0.22 + unlockPhase * 0.32).toFixed(3)})`);
+            }
+            halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = halo;
+            ctx.beginPath();
+            ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Outer rotating notched bronze/gold gear ring
+            ctx.save();
+            ctx.rotate(mechAngle);
+            ctx.fillStyle = '#091b30';
+            ctx.strokeStyle = bumpRatio > 0 ? '#ff8fa3' : accent;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, 0, radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // 8 gear teeth + golden tick marks
+            const teeth = 8;
+            ctx.fillStyle = bumpRatio > 0 ? '#ff8fa3' : '#ffd166';
+            for (let t = 0; t < teeth; t++) {
+                const a = (Math.PI * 2 * t) / teeth;
+                ctx.save();
+                ctx.rotate(a);
+                ctx.fillRect(radius - 1.5, -1.7, 3.6, 3.4);
+                ctx.restore();
+            }
+            ctx.restore();
+
+            // Inner counter-rotating glowing cyan astrolabe rune ring
+            ctx.save();
+            ctx.rotate(-mechAngle * 1.45);
+            ctx.strokeStyle = unlockPhase > 0.15 ? '#7ef9ff' : `rgba(56, 242, 255, ${(0.62 + pulse * 0.28 + readyRatio * 0.15).toFixed(3)})`;
+            ctx.lineWidth = 1.8;
+            ctx.setLineDash([4.5, 3.5]);
+            ctx.beginPath();
+            ctx.arc(0, 0, radius * 0.68, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // 4 tiny rotating golden/cyan orbital dots
+            for (let q = 0; q < 4; q++) {
+                const qa = (Math.PI * 0.5) * q;
+                ctx.fillStyle = q % 2 === 0 ? '#fef08a' : '#38f2ff';
+                ctx.beginPath();
+                ctx.arc(Math.cos(qa) * (radius * 0.68), Math.sin(qa) * (radius * 0.68), 1.45, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+
+            // Center seal core & keyhole
+            const coreR = Math.max(4.5, radius * 0.36);
+            ctx.fillStyle = unlockPhase > 0.2 ? '#7ef9ff' : (bumpRatio > 0 ? '#ff6b8b' : '#ffd166');
+            ctx.beginPath();
+            ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#051529';
+            ctx.beginPath();
+            ctx.arc(0, -coreR * 0.14, coreR * 0.44, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillRect(-coreR * 0.18, 0, coreR * 0.36, coreR * 0.52);
+
+            // Expanding locked-bump shockwave ring
+            if (bumpRatio > 0.02) {
+                const ringR = radius * (1.05 + (1 - bumpRatio) * 1.1);
+                ctx.strokeStyle = `rgba(255, 107, 139, ${(bumpRatio * 0.85).toFixed(3)})`;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        },
+
+        _drawDoors(ctx, doors, time, state) {
             if (!doors) return;
+            const level = state && state.level;
+
             for (let i = 0; i < doors.length; i++) {
                 const d = doors[i];
-                if (d.openProgress >= 1) continue;
+                const p = d.openProgress || 0;
+                const postGlow = d.openGlowTimer || 0;
+                if (p >= 1 && postGlow <= 0) continue;
 
-                const slide = d.openProgress * (Math.max(d.w, d.h) * 0.52);
+                const cx = d.x + d.w / 2;
+                const cy = d.y + d.h / 2;
+                const orientation = this._getDoorOrientation(d, level);
+                const prog = this._getDoorProgressSummary(d, state);
+                const bumpRatio = Math.min(1, (d.lockBumpTimer || 0) / 0.45);
+
                 ctx.save();
+
                 if (d.kind === 'barrier') {
-                    // Energy laser barrier
-                    ctx.globalAlpha = (1 - d.openProgress) * (0.7 + Math.sin(time * 10) * 0.2);
+                    // Ancient Energy Rune Barrier (Level 5 North Sanctuary)
+                    if (p >= 1) {
+                        ctx.restore();
+                        continue;
+                    }
+                    const fade = 1 - p;
+                    const pulse = 0.78 + Math.sin(time * 9 + i) * 0.22;
+                    const warnFlash = bumpRatio > 0 ? (1 + bumpRatio * 0.4) : 1;
+
+                    // Barrier glow beam (layered strokes, lightweight)
+                    ctx.globalAlpha = fade * (0.32 * pulse);
                     ctx.strokeStyle = '#ff4d6d';
-                    ctx.lineWidth = 6;
-                    ctx.shadowColor = '#ff4d6d';
-                    ctx.shadowBlur = 14;
+                    ctx.lineWidth = 14 * warnFlash;
+                    ctx.lineCap = 'round';
                     ctx.beginPath();
                     if (d.w >= d.h) {
-                        ctx.moveTo(d.x + 4, d.y + d.h / 2);
-                        ctx.lineTo(d.x + d.w - 4, d.y + d.h / 2);
+                        ctx.moveTo(d.x + 8, cy);
+                        ctx.lineTo(d.x + d.w - 8, cy);
                     } else {
-                        ctx.moveTo(d.x + d.w / 2, d.y + 4);
-                        ctx.lineTo(d.x + d.w / 2, d.y + d.h - 4);
+                        ctx.moveTo(cx, d.y + 8);
+                        ctx.lineTo(cx, d.y + d.h - 8);
                     }
                     ctx.stroke();
+
+                    // Core laser beam
+                    ctx.globalAlpha = fade * (0.78 * pulse);
+                    ctx.strokeStyle = '#ff4d6d';
+                    ctx.lineWidth = 5;
+                    ctx.stroke();
+
+                    ctx.globalAlpha = fade * 0.85;
+                    ctx.strokeStyle = '#ffe4e6';
+                    ctx.lineWidth = 1.8;
+                    ctx.stroke();
+
+                    // Animated harmonic energy wave along barrier
+                    ctx.globalAlpha = fade * 0.65;
+                    ctx.strokeStyle = '#ffd166';
+                    ctx.lineWidth = 1.3;
+                    ctx.beginPath();
+                    const steps = 12;
+                    for (let s = 0; s <= steps; s++) {
+                        const tFrac = s / steps;
+                        const wave = Math.sin(time * 12 + tFrac * Math.PI * 4) * 4.5 * Math.sin(tFrac * Math.PI);
+                        const bx = d.w >= d.h ? d.x + 10 + (d.w - 20) * tFrac : cx + wave;
+                        const by = d.w >= d.h ? cy + wave : d.y + 10 + (d.h - 20) * tFrac;
+                        if (s === 0) ctx.moveTo(bx, by);
+                        else ctx.lineTo(bx, by);
+                    }
+                    ctx.stroke();
+
+                    // Flanking ancient emitter pylons with cyan/gold rune nodes
+                    ctx.globalAlpha = fade;
+                    const endpoints = d.w >= d.h
+                        ? [[d.x + 6, cy], [d.x + d.w - 6, cy]]
+                        : [[cx, d.y + 6], [cx, d.y + d.h - 6]];
+                    for (let e = 0; e < endpoints.length; e++) {
+                        const ex = endpoints[e][0];
+                        const ey = endpoints[e][1];
+                        ctx.fillStyle = '#0c233c';
+                        ctx.strokeStyle = '#ffd166';
+                        ctx.lineWidth = 1.8;
+                        ctx.beginPath();
+                        ctx.roundRect(ex - 6, ey - 10, 12, 20, 3);
+                        ctx.fill();
+                        ctx.stroke();
+
+                        ctx.fillStyle = bumpRatio > 0 ? '#ff4d6d' : '#38f2ff';
+                        ctx.beginPath();
+                        ctx.arc(ex, ey, 2.8, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+
+                    // Switch progress pips above barrier
+                    if (!d.isOpen && prog.pips.length > 0 && prog.pips.length <= 6) {
+                        this._drawDoorPips(ctx, cx, d.y - 6, prog.pips, time);
+                    }
+
                     ctx.restore();
                     continue;
                 }
 
-                // Stone/Vault Door split into two halves that slide open
-                const color = d.color || '#ffd166';
-                ctx.fillStyle = '#0e2847';
-                ctx.strokeStyle = color;
-                ctx.lineWidth = 2.5;
+                // Post-opening residual frame aura after doorway has fully parted
+                if (p >= 1) {
+                    const fadeOut = Math.min(1, postGlow / 1.65);
+                    this._drawDoorJambs(ctx, d, orientation, time, fadeOut * 0.85, 1);
+                    ctx.restore();
+                    continue;
+                }
 
-                if (d.w >= d.h) {
+                const unlockPhase = Math.min(1, p / 0.28);
+                const slideRaw = Math.max(0, Math.min(1, (p - 0.18) / 0.82));
+                const slideEase = slideRaw * slideRaw * (3 - 2 * slideRaw);
+                const span = orientation === 'horizontal' ? d.w : d.h;
+                const slide = slideEase * (span * 0.52);
+
+                const isOpening = d.isOpen && p < 1;
+                const shake = bumpRatio > 0
+                    ? Math.sin((d.lockBumpTimer || 0) * 52) * 2.1 * bumpRatio
+                    : (isOpening && p > 0.18 && p < 0.78 ? Math.sin(time * 68) * 0.65 : 0);
+
+                // 1. Subtle golden & cyan ambient aura behind the vault door
+                const auraRadius = Math.max(d.w, d.h) * (0.72 + unlockPhase * 0.25);
+                const auraGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, auraRadius);
+                const auraPulse = 0.78 + Math.sin(time * 2.4 + i) * 0.22;
+                const auraAlpha = (d.isExitDoor ? 0.26 : 0.18) * auraPulse + unlockPhase * 0.22;
+                auraGrad.addColorStop(0, `rgba(255, 209, 102, ${auraAlpha.toFixed(3)})`);
+                auraGrad.addColorStop(0.55, `rgba(56, 242, 255, ${(auraAlpha * 0.48).toFixed(3)})`);
+                auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = auraGrad;
+                ctx.beginPath();
+                ctx.arc(cx, cy, auraRadius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 2. Clipped doorway cavity so heavy leaves retract cleanly into wall pockets
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(d.x - 1, d.y - 1, d.w + 2, d.h + 2);
+                ctx.clip();
+
+                // Glowing golden-cyan light slit emerging as the vault unseals
+                if (p > 0.05) {
+                    const slitFade = (1 - slideEase * 0.75) * Math.min(1, p / 0.18);
+                    const slitHalf = 2 + slideEase * (span * 0.35);
+                    const slitGrad = orientation === 'horizontal'
+                        ? ctx.createLinearGradient(cx - slitHalf, cy, cx + slitHalf, cy)
+                        : ctx.createLinearGradient(cx, cy - slitHalf, cx, cy + slitHalf);
+                    slitGrad.addColorStop(0, 'rgba(56, 242, 255, 0)');
+                    slitGrad.addColorStop(0.35, `rgba(255, 209, 102, ${(0.55 * slitFade).toFixed(3)})`);
+                    slitGrad.addColorStop(0.5, `rgba(254, 249, 195, ${(0.88 * slitFade).toFixed(3)})`);
+                    slitGrad.addColorStop(0.65, `rgba(56, 242, 255, ${(0.55 * slitFade).toFixed(3)})`);
+                    slitGrad.addColorStop(1, 'rgba(56, 242, 255, 0)');
+                    ctx.fillStyle = slitGrad;
+                    if (orientation === 'horizontal') {
+                        ctx.fillRect(cx - slitHalf, d.y + 2, slitHalf * 2, d.h - 4);
+                    } else {
+                        ctx.fillRect(d.x + 2, cy - slitHalf, d.w - 4, slitHalf * 2);
+                    }
+                }
+
+                // Door leaves
+                if (orientation === 'horizontal') {
                     const halfW = d.w / 2;
-                    ctx.fillRect(d.x - slide, d.y + 2, halfW - 1, d.h - 4);
-                    ctx.strokeRect(d.x - slide, d.y + 2, halfW - 1, d.h - 4);
-                    ctx.fillRect(d.x + halfW + 1 + slide, d.y + 2, halfW - 1, d.h - 4);
-                    ctx.strokeRect(d.x + halfW + 1 + slide, d.y + 2, halfW - 1, d.h - 4);
+                    this._drawVaultLeaf(ctx, d.x - slide + shake, d.y + 2, halfW - 1, d.h - 4, 0, orientation, d, time, prog.ratio, unlockPhase, bumpRatio);
+                    this._drawVaultLeaf(ctx, d.x + halfW + 1 + slide + shake, d.y + 2, halfW - 1, d.h - 4, 1, orientation, d, time, prog.ratio, unlockPhase, bumpRatio);
                 } else {
                     const halfH = d.h / 2;
-                    ctx.fillRect(d.x + 2, d.y - slide, d.w - 4, halfH - 1);
-                    ctx.strokeRect(d.x + 2, d.y - slide, d.w - 4, halfH - 1);
-                    ctx.fillRect(d.x + 2, d.y + halfH + 1 + slide, d.w - 4, halfH - 1);
-                    ctx.strokeRect(d.x + 2, d.y + halfH + 1 + slide, d.w - 4, halfH - 1);
+                    this._drawVaultLeaf(ctx, d.x + 2 + shake, d.y - slide, d.w - 4, halfH - 1, 0, orientation, d, time, prog.ratio, unlockPhase, bumpRatio);
+                    this._drawVaultLeaf(ctx, d.x + 2 + shake, d.y + halfH + 1 + slide, d.w - 4, halfH - 1, 1, orientation, d, time, prog.ratio, unlockPhase, bumpRatio);
                 }
 
-                // Center lock emblem when closed
-                if (d.openProgress < 0.25) {
-                    const cx = d.x + d.w / 2;
-                    const cy = d.y + d.h / 2;
-                    ctx.fillStyle = color;
-                    ctx.beginPath();
-                    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.fillStyle = '#061a33';
-                    ctx.beginPath();
-                    ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
-                    ctx.fill();
+                // Retracting interlocking lock bolts across the center seam
+                const boltRetract = Math.min(1, p / 0.30);
+                if (boltRetract < 1) {
+                    const boltAlpha = 1 - boltRetract;
+                    const boltShift = boltRetract * 12;
+                    ctx.save();
+                    ctx.globalAlpha = boltAlpha;
+                    ctx.fillStyle = '#ffd166';
+                    ctx.strokeStyle = '#38f2ff';
+                    ctx.lineWidth = 1;
+                    if (orientation === 'horizontal') {
+                        ctx.fillRect(cx - 10 - boltShift + shake, d.y + 6, 8, 4);
+                        ctx.strokeRect(cx - 10 - boltShift + shake, d.y + 6, 8, 4);
+                        ctx.fillRect(cx + 2 + boltShift + shake, d.y + d.h - 10, 8, 4);
+                        ctx.strokeRect(cx + 2 + boltShift + shake, d.y + d.h - 10, 8, 4);
+                    } else {
+                        ctx.fillRect(d.x + 6 + shake, cy - 10 - boltShift, 4, 8);
+                        ctx.strokeRect(d.x + 6 + shake, cy - 10 - boltShift, 4, 8);
+                        ctx.fillRect(d.x + d.w - 10 + shake, cy + 2 + boltShift, 4, 8);
+                        ctx.strokeRect(d.x + d.w - 10 + shake, cy + 2 + boltShift, 4, 8);
+                    }
+                    ctx.restore();
                 }
+
+                // Smooth rotating center lock mechanism (+ flanking gears on wide Legendary Vault)
+                const mechAngle = d.mechAngle !== undefined ? d.mechAngle : time * 0.4;
+                const mainRad = d.isExitDoor ? (d.w >= 140 ? 17 : 13.5) : 11.5;
+                this._drawVaultMechanism(ctx, cx + shake, cy, mainRad, mechAngle, unlockPhase, slideEase, bumpRatio, prog.ratio, d, time);
+
+                if (d.w >= 150) {
+                    const sideOffset = d.w * 0.27;
+                    this._drawVaultMechanism(ctx, cx - sideOffset + shake, cy, 11.5, -mechAngle * 1.15, unlockPhase, slideEase, bumpRatio, prog.ratio, d, time);
+                    this._drawVaultMechanism(ctx, cx + sideOffset + shake, cy, 11.5, -mechAngle * 1.15, unlockPhase, slideEase, bumpRatio, prog.ratio, d, time);
+                }
+
+                ctx.restore(); // end doorway clip
+
+                // 3. Carved Stone & Bronze Jamb Anchors on wall edges
+                this._drawDoorJambs(ctx, d, orientation, time, 1, unlockPhase);
+
+                // 4. Subtle deterministic golden & cyan rune sparkles around locked ancient doors
+                if (!d.isOpen && p < 0.2) {
+                    const sparkleCount = d.w >= 140 ? 7 : 4;
+                    for (let sp = 0; sp < sparkleCount; sp++) {
+                        const phase = time * 1.35 + i * 1.7 + sp * 1.45;
+                        const ox = d.x + 6 + ((Math.sin(phase * 0.8 + sp * 2.1) * 0.5 + 0.5) * Math.max(8, d.w - 12));
+                        const oy = d.y + d.h - 4 - ((phase * 11) % (d.h + 10));
+                        const lifeT = ((phase * 11) % (d.h + 10)) / (d.h + 10);
+                        const sa = Math.sin(lifeT * Math.PI) * (d.isExitDoor ? 0.72 : 0.52);
+                        ctx.fillStyle = sp % 3 === 0
+                            ? `rgba(56, 242, 255, ${sa.toFixed(3)})`
+                            : `rgba(255, 215, 102, ${sa.toFixed(3)})`;
+                        ctx.beginPath();
+                        ctx.arc(ox, oy, d.isExitDoor ? 1.85 : 1.5, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+
+                // 5. Requirement progress pips along door lintel (diegetic locked progress)
+                if (!d.isOpen && p < 0.2 && prog.total > 0) {
+                    const pipY = d.y <= T + 8 ? d.y + d.h + 6 : d.y - 5;
+                    if (prog.pips.length <= 6) {
+                        this._drawDoorPips(ctx, cx, pipY, prog.pips, time);
+                    } else {
+                        // Compact golden/cyan segmented progress bar for higher counts (e.g. 8 coins in Level 2)
+                        const barW = 34;
+                        const barH = 4;
+                        ctx.fillStyle = 'rgba(3, 18, 36, 0.85)';
+                        ctx.strokeStyle = 'rgba(255, 209, 102, 0.55)';
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.roundRect(cx - barW / 2, pipY - barH / 2, barW, barH, 2);
+                        ctx.fill();
+                        ctx.stroke();
+                        if (prog.ratio > 0) {
+                            ctx.fillStyle = '#38f2ff';
+                            ctx.beginPath();
+                            ctx.roundRect(cx - barW / 2 + 1, pipY - barH / 2 + 1, Math.max(2, (barW - 2) * prog.ratio), barH - 2, 1.5);
+                            ctx.fill();
+                        }
+                    }
+                }
+
+                ctx.restore();
+            }
+        },
+
+        _drawDoorJambs(ctx, d, orientation, time, alpha, glowBoost) {
+            if (alpha <= 0.02) return;
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            const pulse = 0.65 + Math.sin(time * 3) * 0.25 + glowBoost * 0.3;
+
+            ctx.fillStyle = '#0d2642';
+            ctx.strokeStyle = '#ffd166';
+            ctx.lineWidth = 1.4;
+
+            if (orientation === 'horizontal') {
+                // Left and right stone jamb brackets
+                ctx.beginPath();
+                ctx.roundRect(d.x - 2, d.y, 5, d.h, 1.5);
+                ctx.roundRect(d.x + d.w - 3, d.y, 5, d.h, 1.5);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = `rgba(56, 242, 255, ${Math.min(1, pulse).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(d.x + 0.5, d.y + d.h * 0.5, 1.7, 0, Math.PI * 2);
+                ctx.arc(d.x + d.w - 0.5, d.y + d.h * 0.5, 1.7, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                // Top and bottom stone jamb brackets
+                ctx.beginPath();
+                ctx.roundRect(d.x, d.y - 2, d.w, 5, 1.5);
+                ctx.roundRect(d.x, d.y + d.h - 3, d.w, 5, 1.5);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = `rgba(56, 242, 255, ${Math.min(1, pulse).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(d.x + d.w * 0.5, d.y + 0.5, 1.7, 0, Math.PI * 2);
+                ctx.arc(d.x + d.w * 0.5, d.y + d.h - 0.5, 1.7, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        },
+
+        _drawDoorPips(ctx, cx, cy, pips, time) {
+            const spacing = 8.5;
+            const totalW = (pips.length - 1) * spacing;
+            const startX = cx - totalW / 2;
+            const pulse = 0.8 + Math.sin(time * 4.5) * 0.2;
+
+            ctx.save();
+            // Subtle pill backing for clarity
+            ctx.fillStyle = 'rgba(2, 14, 28, 0.78)';
+            ctx.strokeStyle = 'rgba(255, 209, 102, 0.35)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(startX - 5, cy - 4.5, totalW + 10, 9, 4.5);
+            ctx.fill();
+            ctx.stroke();
+
+            for (let i = 0; i < pips.length; i++) {
+                const px = startX + i * spacing;
+                const pip = pips[i];
+                if (pip.met) {
+                    ctx.fillStyle = pip.color || '#38f2ff';
+                    ctx.globalAlpha = pulse;
+                    ctx.beginPath();
+                    ctx.arc(px, cy, 2.5, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    ctx.globalAlpha = 0.55;
+                    ctx.strokeStyle = 'rgba(255, 209, 102, 0.65)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.arc(px, cy, 2.1, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            }
+            ctx.restore();
+        },
+
+        _drawDoorFeedbackBadges(ctx, doors, state, time) {
+            if (!doors || !doors.length) return;
+            for (let i = 0; i < doors.length; i++) {
+                const d = doors[i];
+                if (d.openProgress > 0.05 || d.isOpen) continue;
+                if (!d.nearLocked && !(d.lockBumpTimer > 0)) continue;
+
+                const prog = this._getDoorProgressSummary(d, state);
+                const label = `🔒 ${prog.badgeText}`;
+                const cx = d.x + d.w / 2;
+                const badgeY = d.y <= T * 1.4 ? d.y + d.h + 20 : d.y - 18;
+                const bumpRatio = Math.min(1, (d.lockBumpTimer || 0) / 0.45);
+
+                ctx.save();
+                ctx.font = 'bold 11px "Segoe UI", sans-serif';
+                const textW = ctx.measureText(label).width;
+                const boxW = textW + 16;
+                const boxH = 20;
+
+                ctx.fillStyle = 'rgba(3, 18, 36, 0.9)';
+                ctx.strokeStyle = bumpRatio > 0 ? '#ff6b8b' : 'rgba(255, 209, 102, 0.78)';
+                ctx.lineWidth = bumpRatio > 0 ? 1.8 : 1.2;
+                ctx.beginPath();
+                ctx.roundRect(cx - boxW / 2, badgeY - boxH / 2, boxW, boxH, 999);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = bumpRatio > 0 ? '#fecdd3' : '#fef08a';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(label, cx, badgeY + 0.5);
                 ctx.restore();
             }
         },
