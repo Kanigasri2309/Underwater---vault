@@ -134,7 +134,7 @@
                 })),
                 collectibles: level.collectibles.map(c => Object.assign({}, c, { collected: false })),
                 hazards: level.hazards.map(h => Object.assign({}, h)),
-                oxygenStations: level.oxygenStations.map(o => Object.assign({}, o)),
+                oxygenStations: level.oxygenStations.map(o => Object.assign({}, o, { activeRefill: false, refillPulse: 0 })),
                 pushBlocks: level.pushBlocks.map(b => Object.assign({}, b, { startX: b.x, startY: b.y, onPlate: false })),
                 pressurePlates: level.pressurePlates.map(p => Object.assign({}, p, { activated: false })),
                 switches: level.switches.map(s => Object.assign({}, s, { activated: false })),
@@ -159,6 +159,9 @@
             this.paused = false;
             this.running = true;
             this.lastTs = performance.now();
+            if (this.canvas && this.canvas.parentElement) {
+                this.canvas.parentElement.classList.remove('is-paused');
+            }
 
             UV.Audio.playMusic(UV.LEVEL_META[levelId - 1].musicTrack);
             this._emitHud();
@@ -197,6 +200,9 @@
             this.paused = false;
             this.keys = {};
             this.pointerDown = false;
+            if (this.canvas && this.canvas.parentElement) {
+                this.canvas.parentElement.classList.remove('is-paused');
+            }
             if (this.state) this.state.pointerTarget.active = false;
             if (this.rafId) {
                 cancelAnimationFrame(this.rafId);
@@ -205,8 +211,11 @@
         },
 
         setPaused(val) {
-            this.paused = val;
-            if (val) {
+            this.paused = !!val;
+            if (this.canvas && this.canvas.parentElement) {
+                this.canvas.parentElement.classList.toggle('is-paused', this.paused);
+            }
+            if (this.paused) {
                 this.keys = {};
                 this.pointerDown = false;
                 if (this.state) this.state.pointerTarget.active = false;
@@ -881,46 +890,110 @@
         _updateOxygen(dt) {
             const s = this.state;
             const d = s.diver;
+            const prevOxygen = d.oxygen;
             let refilling = false;
+            let activelyCharging = false;
+
             for (let i = 0; i < s.oxygenStations.length; i++) {
                 const st = s.oxygenStations[i];
-                if (Math.hypot(d.x - st.x, d.y - st.y) < 34) {
+                const inRange = Math.hypot(d.x - st.x, d.y - st.y) < 34;
+                st.activeRefill = inRange;
+                const targetPulse = inRange ? (d.oxygen < d.maxOxygen - 0.5 ? 1 : 0.55) : 0;
+                st.refillPulse = (st.refillPulse || 0) + (targetPulse - (st.refillPulse || 0)) * Math.min(1, dt * 8);
+
+                if (inRange) {
                     refilling = true;
                     if (d.oxygen < d.maxOxygen - 1) {
+                        activelyCharging = true;
                         if (!st.lastChime || s.time - st.lastChime > 0.7) {
                             st.lastChime = s.time;
                             UV.Audio.playOxygenRefill();
                         }
-                        // Crisp rising O2 refill bubbles while recharging
+                        if (!st.lastRefillText || s.time - st.lastRefillText > 0.95) {
+                            st.lastRefillText = s.time;
+                            this._addFloatingText(d.x, d.y - 22, '+O2 Refill', '#38f2ff');
+                            UV.Entities.pushParticle(s.particles, {
+                                x: st.x,
+                                y: st.y,
+                                vx: 0,
+                                vy: 0,
+                                size: 12,
+                                color: '#38f2ff',
+                                life: 0.42,
+                                maxLife: 0.42,
+                                gravity: 0,
+                                drag: 1,
+                                alpha: 0.7,
+                                kind: 'ring'
+                            });
+                        }
+                        // Crisp rising O2 refill bubbles & cyan sparkles while recharging
                         st.refillBubbleTimer = (st.refillBubbleTimer || 0) - dt;
                         if (st.refillBubbleTimer <= 0) {
-                            st.refillBubbleTimer = 0.14 + Math.random() * 0.08;
+                            st.refillBubbleTimer = 0.1 + Math.random() * 0.06;
                             UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(
-                                st.x + (Math.random() - 0.5) * 18,
-                                st.y - 14,
+                                st.x + (Math.random() - 0.5) * 20,
+                                st.y - 12,
                                 {
                                     kind: 'bubble',
-                                    angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.5,
-                                    speed: 16 + Math.random() * 14,
-                                    size: 1.6 + Math.random() * 2.1,
+                                    angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.55,
+                                    speed: 18 + Math.random() * 16,
+                                    size: 1.6 + Math.random() * 2.2,
                                     life: 0.75 + Math.random() * 0.45,
-                                    gravity: -32,
+                                    gravity: -34,
                                     drag: 0.5,
                                     wobbleSpeed: 4 + Math.random() * 2,
                                     wobbleAmp: 9 + Math.random() * 6,
-                                    tint: 'cyan',
-                                    alpha: 0.78
+                                    tint: Math.random() < 0.6 ? 'cyan' : 'turquoise',
+                                    alpha: 0.84
                                 }
                             ));
+                            if (Math.random() < 0.55) {
+                                UV.Entities.pushParticle(s.particles, UV.Entities.createParticle(
+                                    d.x + (Math.random() - 0.5) * 18,
+                                    d.y + (Math.random() - 0.5) * 12,
+                                    {
+                                        angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.7,
+                                        speed: 16 + Math.random() * 20,
+                                        color: Math.random() < 0.5 ? '#7ef9ff' : '#34d399',
+                                        size: 1.8 + Math.random() * 1.4,
+                                        life: 0.48 + Math.random() * 0.28,
+                                        gravity: -24,
+                                        drag: 0.35,
+                                        shape: 'glint',
+                                        alpha: 0.88
+                                    }
+                                ));
+                            }
                         }
                     }
                     d.oxygen = Math.min(d.maxOxygen, d.oxygen + 55 * dt);
                 }
             }
 
+            if (refilling && prevOxygen < d.maxOxygen - 0.5 && d.oxygen >= d.maxOxygen - 0.05) {
+                this._addFloatingText(d.x, d.y - 24, 'O2 Full!', '#34d399');
+                UV.Entities.spawnPickupParticles(s.particles, d.x, d.y, '#38f2ff', 10, {
+                    sparkle: true,
+                    bubbles: 4,
+                    glowSize: 22
+                });
+            }
+
             if (!refilling) {
                 const drain = s.level.oxygenDrain || 2.2;
                 d.oxygen = Math.max(0, d.oxygen - drain * dt);
+            }
+
+            d.isRefillingOxygen = refilling;
+            d.oxygenRefillActive = activelyCharging;
+
+            if (d.oxygen <= 25 && !refilling && !d.lowO2Warned) {
+                d.lowO2Warned = true;
+                this._addFloatingText(d.x, d.y - 24, 'Low O2!', '#ff6b8b');
+                this._toast('⚠️ Low Oxygen! Swim to a cyan O2 Station!');
+            } else if (d.oxygen >= 35) {
+                d.lowO2Warned = false;
             }
 
             if (d.oxygen <= 0) {
