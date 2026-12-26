@@ -43,6 +43,7 @@
                 // HUD
                 hudLevelName: $('hud-level-name'),
                 hudLevelDiff: $('hud-level-diff'),
+                hudKeyStatus: $('hud-key-status'),
                 hudObjectives: $('hud-objectives'),
                 hudHpText: $('hud-hp-text'),
                 hudHpBar: $('hud-hp-bar'),
@@ -409,6 +410,34 @@
             }
             this._lastScore = state.score;
             this.els.hudScore.textContent = state.score;
+
+            // Key Inventory & Vault Door Status
+            if (this.els.hudKeyStatus) {
+                let requiredKeys = (lvl.objectives && lvl.objectives.key) ? lvl.objectives.key : 0;
+                if (state.doors) {
+                    for (let i = 0; i < state.doors.length; i++) {
+                        const rk = state.doors[i].requires && state.doors[i].requires.keys;
+                        if (rk && rk > requiredKeys) requiredKeys = rk;
+                    }
+                }
+                const keysCollected = state.counts.keys || 0;
+                if (requiredKeys > 0) {
+                    const remainingKeys = Math.max(0, requiredKeys - keysCollected);
+                    const keysReady = remainingKeys === 0;
+                    const doorUnlocked = state.exitUnlocked;
+                    this.els.hudKeyStatus.classList.toggle('unlocked', doorUnlocked || keysReady);
+                    this.els.hudKeyStatus.textContent = doorUnlocked
+                        ? `🔑 Keys: ${Math.min(keysCollected, requiredKeys)}/${requiredKeys} • 🔓 Unlocked`
+                        : (keysReady
+                            ? `🔑 Keys: ${requiredKeys}/${requiredKeys} (0 left) • 🔓 Ready`
+                            : `🔑 Keys: ${keysCollected}/${requiredKeys} (${remainingKeys} left) • 🔒 Locked`);
+                } else {
+                    this.els.hudKeyStatus.classList.toggle('unlocked', state.exitUnlocked);
+                    this.els.hudKeyStatus.textContent = state.exitUnlocked
+                        ? '🔓 Vault Door: Unlocked'
+                        : '🔒 Vault Door: Locked';
+                }
+            }
 
             // Objectives list (with remaining count clarity)
             const lines = [];

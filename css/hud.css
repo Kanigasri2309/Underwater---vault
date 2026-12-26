@@ -63,6 +63,26 @@
     color: var(--cyan);
 }
 
+.hud-key-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 8px;
+    margin-bottom: 6px;
+    background: rgba(255, 209, 102, 0.12);
+    border: 1px solid rgba(255, 209, 102, 0.35);
+    color: var(--gold);
+}
+
+.hud-key-status.unlocked {
+    background: rgba(52, 211, 153, 0.14);
+    border-color: rgba(52, 211, 153, 0.45);
+    color: var(--emerald);
+}
+
 .hud-objectives {
     display: flex;
     flex-direction: column;
